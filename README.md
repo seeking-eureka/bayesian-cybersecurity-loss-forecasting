@@ -3,8 +3,10 @@
 > A FAIR-aligned Monte Carlo model quantifying ransomware loss exposure for fintech firms — translating frequency and severity data from DBIR and IBM into a board-legible VaR distribution.
 
 **Author:** Patrick Lefler
+
 **Published:** 2026-05-18
-**Rendered: html**
+
+**Rendered:** https://patrick-lefler.github.io/rQuarto_bayesian_cybersecurity_loss_forecasting_2026-05-18/
 
 ---
 
