@@ -698,4 +698,4 @@ sessioninfo::session_info()
 
 ------------------------------------------------------------------------
 
-*Rendered with [Quarto](https://quarto.org/). Analysis conducted in R using `hfhubtoktidyversekableExtraplotly`*
+*Rendered with [Quarto](https://quarto.org/). Analysis conducted in R using `actuar` `evd` `fitdistrplus` `hfhub` `kableExtra` `mc2d` `sessioninfo` `scales` `tidyverse` `tok` `plotly`*
