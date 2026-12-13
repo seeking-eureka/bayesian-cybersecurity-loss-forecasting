@@ -25,7 +25,9 @@ abstract:
   cyber risk as a structurally distinct tail risk — one that conventional operational
   risk reserve frameworks are not designed to absorb. The model is fully reproducible,
   parameter-transparent, and updatable as threat conditions evolve."
-date: May 18, 2026
+date: April 23, 2026
+project:
+  output-dir: docs
 format:
   html:
     code-fold: true
@@ -698,4 +700,4 @@ sessioninfo::session_info()
 
 ------------------------------------------------------------------------
 
-*Rendered with [Quarto](https://quarto.org/). Analysis conducted in R using `actuar` `evd` `fitdistrplus` `hfhub` `kableExtra` `mc2d` `sessioninfo` `scales` `tidyverse` `tok` `plotly`*
+*Rendered with [Quarto](https://quarto.org/). Analysis conducted in R using `actuarevdfitdistrplushfhubkableExtramc2dsessioninfoscalestidyversetokplotly`*
