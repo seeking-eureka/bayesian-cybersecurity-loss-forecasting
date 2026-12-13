@@ -1,0 +1,108 @@
+---
+title: "Sensitivity"
+subtitle: "Bayesian Cybersecurity Loss Forecasting: one input changed at a time"
+---
+
+```{r load}
+#| include: false
+source("R/setup.R")
+source("R/model.R")
+source("R/analysis.R")
+```
+
+Each section changes one input, holding the others at their point values (event rate λ = `r p$lambda`). The base rows therefore differ slightly from the [Results](results.qmd#sec-var) page, which averages over parameter uncertainty: base VaR 99 is `r fmt_m(point_var99)` here and `r fmt_m(var_99)` there.
+
+## Event frequency {#sec-frequency}
+
+::: {#fig-sensitivity}
+```{r}
+#| label: sensitivity-plot
+
+x_max_s <- x_max
+sens_grid <- seq(0, x_max_s * 1e6, length.out = 500)
+sens_df <- map(lambda_runs, \(x) tibble(loss = sens_grid / 1e6,
+                                        prob = exceedance(x, sens_grid))) |>
+  list_rbind(names_to = "lambda") |>
+  filter(prob >= 1e-4)
+
+p_sens <- ggplot(sens_df, aes(loss, prob, color = lambda)) +
+  geom_line(linewidth = 0.7) +
+  scale_color_manual(values = set_names(c(brand_accent, "#6E6E73", brand_highlight),
+                                        lambda_names), name = NULL) +
+  coord_cartesian(xlim = c(0, x_max_s)) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  pct_axis() +
+  labs(x = "Annual loss threshold ($M)", y = "P(loss exceeds threshold), log scale")
+
+ggplotly(p_sens, tooltip = c("x", "y", "colour")) |>
+  layout(legend = list(orientation = "h", y = -0.2), margin = list(l = 90))
+```
+
+Loss curves for three event rates.
+:::
+
+**How to read the plot.** Each line shows the chance, on a logarithmic vertical scale, that a year's loss exceeds the amount on the bottom axis. The three lines use different event rates: one loss every ten years (blue), about three every ten years (grey, the base case) and one every two years (red). Everything else is held the same, so the gaps between lines come only from how often losses occur.
+
+**What the plot tells you.** Frequency moves the whole curve. A lower rate makes every size of loss less likely, including the severe ones. This is the input management can most plausibly influence through backups, detection and access controls. The model does not say how much any particular control lowers the rate, so the distance between lines shows what is at stake, not what a given investment will deliver.
+
+```{r}
+#| label: tbl-lambda
+#| tbl-cap: "Loss statistics by event rate."
+
+tibble(
+  Rate = lambda_names,
+  Mean = map_chr(lambda_stats, \(s) fmt_d(s[["mean"]], 2)),
+  `VaR 95` = map_chr(lambda_stats, \(s) fmt_d(s[["var95"]])),
+  `VaR 99` = map_chr(lambda_stats, \(s) fmt_d(s[["var99"]])),
+  `VaR 99 / mean` = map_chr(lambda_stats, \(s) paste0(round(s[["var99"]] / s[["mean"]], 1), "x"))
+) |>
+  house_table()
+```
+
+**How to read the table.** Each row is one event rate. "Mean" is the average loss per year over many years. "VaR 95" and "VaR 99" are the losses exceeded in 1 year out of 20 and 1 out of 100. The last column divides VaR 99 by the mean, showing how many times larger a very bad year is than an average one. All other inputs are held at their base values.
+
+**What the table tells you.** Moving from the lowest to the highest rate raises mean loss from `r fmt_m(lambda_stats[[1]][["mean"]], 2)` to `r fmt_m(lambda_stats[[3]][["mean"]], 2)` and VaR 99 from `r fmt_m(lambda_stats[[1]][["var99"]])` to `r fmt_m(lambda_stats[[3]][["var99"]])`. The ratio in the last column falls as events become more frequent. A high ratio is a feature of rare events, when most years cost nothing. It is not evidence that a firm is riskier; here the firm with better controls has the highest ratio.
+
+## Severity spread {#sec-sigma}
+
+The severity spread (σ) controls how far costs vary around their average. Both σ values are scaled together, holding either the average or the median cost per event fixed.
+
+```{r}
+#| label: tbl-sigma
+#| tbl-cap: "Effect of scaling both severity sigmas."
+
+sigma_cols <- map(sigma_stats, \(s) tibble(
+  mean = map_chr(s, \(x) fmt_d(x[["mean"]])),
+  var95 = map_chr(s, \(x) fmt_d(x[["var95"]])),
+  var99 = map_chr(s, \(x) fmt_d(x[["var99"]]))
+))
+
+bind_cols(tibble(m = paste0(multipliers, "x")), sigma_cols$mean,
+          sigma_cols$median, .name_repair = "minimal") |>
+  house_table(col.names = c("σ multiplier", rep(c("Mean", "VaR 95", "VaR 99"), 2))) |>
+  add_header_above(c(" " = 1, "Mean per event held (calibrated)" = 3, "Median per event held" = 3))
+```
+
+**How to read the table.** Each row multiplies the assumed spread of event costs: below 1 means costs cluster more tightly, above 1 means extremes are more likely. The left block keeps the average cost of an event fixed at the published figure. The right block keeps the middle, or median, cost fixed instead, which lets the average drift. The row marked 1x is the base case in both.
+
+**What the table tells you.** With the average held, a wider spread raises VaR 99 from `r fmt_m(sigma_stats$mean[[1]][["var99"]])` to `r fmt_m(sigma_stats$mean[[4]][["var99"]])` while VaR 95 changes little. That range, `r fmt_m(sigma_span)`, is smaller than the `r fmt_m(lambda_span)` produced by the event rates above. Holding the median instead gives `r fmt_m(sigma_span_median)`, larger than either. Which input matters more depends on reading published costs as averages or as typical cases. IBM publishes averages.
+
+## Loss dependence {#sec-rho}
+
+```{r}
+#| label: tbl-rho
+#| tbl-cap: "Effect of the correlation between primary and secondary loss within an event."
+
+tibble(
+  rho = rhos,
+  mean = map_chr(rho_stats, \(s) fmt_d(s[["mean"]], 2)),
+  var95 = map_chr(rho_stats, \(s) fmt_d(s[["var95"]])),
+  var99 = map_chr(rho_stats, \(s) fmt_d(s[["var99"]])),
+  change = map_chr(rho_stats, \(s) pct(s[["var99"]] / rho_stats[[1]][["var99"]] - 1))
+) |>
+  house_table(col.names = c("ρ", "Mean ALE", "VaR 95", "VaR 99", "VaR 99 vs ρ = 0"))
+```
+
+**How to read the table.** The first column, ρ, measures whether a costly response tends to come with costly aftermath. At 0 the two parts of an event's loss are unrelated; at 1 they rise and fall exactly together; 0.5, the base case, is in between. The other columns show average loss, VaR 95, VaR 99, and how much VaR 99 changes compared with assuming no link.
+
+**What the table tells you.** Linking the two parts leaves the average almost unchanged but raises VaR 99, by `r pct(rho_stats[[2]][["var99"]] / rho_stats[[1]][["var99"]] - 1)` at the base value and `r pct(rho_stats[[3]][["var99"]] / rho_stats[[1]][["var99"]] - 1)` when they move together. Assuming they are unrelated would therefore understate the severe case. The value 0.5 is a judgment; no published figure in this study measures it, so the effect is best read as a range.

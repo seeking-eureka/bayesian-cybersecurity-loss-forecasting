@@ -1,0 +1,28 @@
+1. Posterior predictive (headline), $M
+          mean p50  p75 var95 var99
+total     1.91   0 1.21 10.64 21.93
+primary   0.80   0 0.50  4.53  8.90
+secondary 1.10   0 0.31  6.19 14.55
+Zero-year share: 0.7402 
+Mean loss per event ($M): 6.083 
+var95 80% and 95% credible intervals ($M):
+  10%   90%  2.5% 97.5% 
+ 5.60 14.72  3.37 17.72 
+var99 80% and 95% credible intervals ($M):
+  10%   90%  2.5% 97.5% 
+14.05 28.15 10.97 34.01 
+
+2. Point estimate (lambda = 0.3 ), $M
+          mean p50  p75 var95 var99
+total     1.84   0 1.35 10.36 20.79
+primary   0.77   0 0.61  4.39  8.39
+secondary 1.06   0 0.43  6.12 14.21
+
+3. median_legacy, rho = 0: reproduces the baseline within simulation error
+          mean p50  p75 var95 var99
+total     2.71   0 2.47 14.96 28.85
+primary   1.01   0 0.80  5.75 10.97
+secondary 1.70   0 0.69  9.74 22.50
+Difference in VaR 99 from baseline ($M): 0.271 
+
+4. Speed, 1e6 trials (seconds): 0.045 

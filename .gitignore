@@ -1,0 +1,14 @@
+/.quarto/
+**/*.quarto_ipynb
+
+index_cache/
+*_cache/
+.quarto/
+*_files/
+.DS_Store
+/INSTRUCTIONS.html
+/LICENSE.html
+/images/temp.html
+# Website output in docs/ must be tracked, including page resource folders
+!docs/**/*_files/
+docs/search.json
