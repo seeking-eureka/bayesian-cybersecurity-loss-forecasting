@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-13: multi-page website (branch `feature/multipage`)
+
+- The single report is now five pages: Overview, Model, Results, Sensitivity, Reproducibility, plus a license page. No headline figure changed.
+- "How to read" and "What it tells you" notes under every table and plot.
+- New: reproducibility page, `testthat` tests, standard footer and license page, sidebar, logo and favicon.
+- New table: what would change the conclusions, including a firm size scalar of 0.5 and 2.
+- `LICENSE.md` renamed to `LICENSE`. Publication date set to May 18, 2026.
+- Open: whether quoting IBM report figures needs Ponemon Institute permission.
+
 ## 2026-12-13: review fixes (branch `fix/review-2026-12`)
 
 ### Headline figures ($M)

@@ -50,7 +50,7 @@ quarto render
 - **Language:** R
 - **Framework:** [Quarto](https://quarto.org/)
 - **Primary Libraries:** tidyverse, plotly, kableExtra
-- **Output:** Self-contained HTML report in `docs/`
+- **Output:** Quarto website in `docs/` (Overview, Model, Results, Sensitivity, Reproducibility)
 
 ---
 
@@ -69,17 +69,17 @@ IBM publishes averages, so the median anchors follow from matching those average
 
 ```
 .
-├── R/model.R           # Calibration and simulation functions
+├── index.qmd, model.qmd, results.qmd, sensitivity.qmd, reproducibility.qmd, license.qmd
+├── R/                  # Setup, model functions, analysis
 ├── data/               # parameters.csv, the only parameter input
-├── docs/               # Rendered report (GitHub Pages)
-├── images/             # Figure and table images
+├── tests/              # testthat tests
 ├── scripts/            # Baseline, final and prior-elicitation checks
+├── docs/               # Rendered website (GitHub Pages)
+├── assets/, theme.scss, _brand.yml, _quarto.yml
+├── images/             # Figure images from the earlier version
 ├── renv/, renv.lock    # Pinned packages
-├── _brand.yml
-├── _quarto.yml
-├── CHANGELOG.md
-├── INSTRUCTIONS.md
-└── index.qmd
+├── project_spec.md, INSTRUCTIONS.md, CHANGELOG.md
+└── LICENSE
 ```
 
 ---

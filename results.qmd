@@ -1,0 +1,222 @@
+---
+title: "Results"
+subtitle: "Bayesian Cybersecurity Loss Forecasting: the loss distribution and what moves it"
+---
+
+```{r load}
+#| include: false
+source("R/setup.R")
+source("R/model.R")
+source("R/analysis.R")
+
+var_lines <- function(y95, y99) {
+  list(
+    geom_vline(xintercept = var_95 / 1e6, color = brand_highlight,
+               linewidth = 0.8, linetype = "dashed"),
+    geom_vline(xintercept = var_99 / 1e6, color = brand_primary,
+               linewidth = 0.8, linetype = "dashed"),
+    annotate("text", x = var_95 / 1e6 + 0.075 * x_max, y = y95, size = 3.2,
+             label = paste("VaR 95", fmt_d(var_95)), color = brand_highlight),
+    annotate("text", x = var_99 / 1e6 + 0.075 * x_max, y = y99, size = 3.2,
+             label = paste("VaR 99", fmt_d(var_99)), color = brand_primary)
+  )
+}
+```
+
+All figures on this page come from the posterior-predictive simulation described on the [Model](model.qmd#sec-model) page. VaR 95 is the annual loss exceeded in 1 year out of 20, and VaR 99 the loss exceeded in 1 year out of 100.
+
+## Annual loss distribution {#sec-distribution}
+
+::: {#fig-ale-histogram}
+```{r}
+#| label: histogram-plot
+
+p_hist <- ggplot(hist_df, aes(loss, share)) +
+  geom_col(width = bin_width, fill = brand_accent, color = "white", linewidth = 0.15) +
+  var_lines(max(hist_df$share), max(hist_df$share) * 0.85) +
+  coord_cartesian(xlim = c(0, x_max)) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  scale_y_continuous(labels = label_percent(accuracy = 1)) +
+  labs(x = "Total annual loss ($M)", y = "Share of loss-event years")
+
+ggplotly(p_hist)
+```
+
+Total annual loss in years with at least one event. VaR lines are measured over all years.
+:::
+
+**How to read the plot.** Each bar covers a half-million-dollar range of total loss in one year, and its height is the share of years, among those with at least one ransomware loss, that fall in that range. The two dashed lines mark VaR 95 and VaR 99, measured across all years including quiet ones. Because of that, they sit further to the left than the same percentiles of the bars alone would.
+
+**What the plot tells you.** A loss-event year most often costs around `r fmt_m(hist_mode * 1e6)`, and half cost less than `r fmt_m(event_median * 1e6)`. The long tail to the right is the concern: a small share of years cost several times more. Only `r pct(1 - p_zero)` of years have any loss at all, so this chart describes what an event year looks like, not what a typical year looks like. The axis stops at the 99.5th percentile.
+
+::: {#fig-bands}
+```{r}
+#| label: bands-plot
+#| fig-height: 5
+
+bands |>
+  pivot_longer(-band, names_to = "component", values_to = "loss") |>
+  mutate(component = if_else(component == "primary", "Primary loss", "Secondary loss")) |>
+  ggplot(aes(band, loss / 1e6, fill = component)) +
+  geom_col() +
+  scale_fill_manual(values = c("Primary loss" = brand_accent,
+                               "Secondary loss" = brand_highlight), name = NULL) +
+  scale_y_continuous(labels = label_dollar(suffix = "M")) +
+  labs(x = "Percentile band of total annual loss", y = "Average loss in band")
+```
+
+Average primary and secondary loss within each percentile band of total annual loss.
+:::
+
+**How to read the plot.** Simulated years are sorted by total loss and cut into four groups: the lowest three quarters, then up to the 95th, up to the 99th, and the worst 1 in 100. Each bar is the average loss in that group. The dark part is primary loss, the direct cost of responding. The red part is secondary loss: lost business, customer support, fines and legal costs.
+
+**What the plot tells you.** Losses rise steeply in the worst groups, and secondary loss grows fastest. In the worst 1% of years it averages `r fmt_m(bands$secondary[4])` against `r fmt_m(bands$primary[4])` of primary loss. Faster detection and recovery matter, but legal preparedness, customer retention and regulatory response address the larger part of a severe year. The lowest group is near zero because most of its years have no event.
+
+## Exceedance probability {#sec-exceedance}
+
+::: {#fig-exceedance}
+```{r}
+#| label: exceedance-plot
+
+x_grid <- sort(c(seq(0, quantile(pp$total, 0.999, names = FALSE), length.out = 600),
+                 var_95, var_99))
+exceed_df <- tibble(loss = x_grid / 1e6,
+                    prob = 1 - findInterval(x_grid, pp_sorted) / length(pp_sorted))
+
+p_exceed <- ggplot(exceed_df, aes(loss, prob)) +
+  geom_line(color = brand_accent, linewidth = 0.7) +
+  geom_hline(yintercept = 0.05, color = brand_highlight, linewidth = 0.4, linetype = "dotted") +
+  geom_hline(yintercept = 0.01, color = brand_primary, linewidth = 0.4, linetype = "dotted") +
+  geom_hline(yintercept = 1 - p_zero, color = "#6E6E73", linewidth = 0.4, linetype = "dotted") +
+  annotate("text", x = x_max * 0.13, y = (1 - p_zero) * 1.4, size = 3.2,
+           color = "#6E6E73", label = paste("P(any loss) =", pct(1 - p_zero))) +
+  var_lines(0.6, 0.15) +
+  coord_cartesian(xlim = c(0, x_max)) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  scale_y_log10(limits = c(1e-4, 1), breaks = c(1e-4, 1e-3, 0.01, 0.05, 0.1, 1),
+                labels = c("0.01%", "0.1%", "1%", "5%", "10%", "100%")) +
+  labs(x = "Annual loss threshold ($M)", y = "P(loss exceeds threshold), log scale")
+
+ggplotly(p_exceed, tooltip = c("x", "y")) |>
+  layout(margin = list(l = 90))
+```
+
+Probability that annual loss exceeds each threshold, over all simulated years.
+:::
+
+**How to read the plot.** Pick a dollar amount on the bottom axis, go up to the curve, and read across: that is the chance that loss in a year is larger than that amount. The vertical scale is logarithmic, so each major step is ten times less likely than the one above. The dotted horizontal lines mark the chance of any loss, 5% and 1%. The dashed vertical lines mark VaR 95 and VaR 99.
+
+**What the plot tells you.** There is a 5% chance of losing more than `r fmt_m(var_95)` in a year and a 1% chance of more than `r fmt_m(var_99)`. The `r fmt_m(var_99 - var_95)` between them is the extra exposure a firm accepts by planning only to the 5% level. A board setting an insurance limit or capital buffer is choosing a point on this curve, and should say how unlikely a loss must be before it goes uncovered.
+
+## Value-at-Risk summary {#sec-var}
+
+```{r}
+#| label: tbl-var-summary
+#| tbl-cap: "Posterior-predictive annual loss. Credible intervals apply to total loss."
+
+stat_ids <- c("mean", "p50", "p75", "var95", "var99")
+tibble(
+  Metric = c("Mean ALE", "Median ALE (50th percentile)", "75th percentile",
+             "95th percentile (VaR 95)", "99th percentile (VaR 99)"),
+  Total = fmt_d(stats_total[stat_ids]),
+  `80% CI` = map_chr(stat_ids, \(s) rng(ci(s, 0.8))),
+  `95% CI` = map_chr(stat_ids, \(s) rng(ci(s, 0.95))),
+  Primary = fmt_d(stats_primary[stat_ids]),
+  Secondary = fmt_d(stats_secondary[stat_ids])
+) |>
+  house_table() |>
+  row_spec(4:5, bold = TRUE, background = "#F5F5F5")
+```
+
+**How to read the table.** Each row is a different summary of one year's loss: the average, the middle year, and three increasingly severe levels. "Total" is the estimate. The two CI columns are credible intervals: given the stated assumptions, the figure lies in that range with 80% or 95% probability, reflecting doubt about the event rate and cost spread. "Primary" and "Secondary" show the same summaries for each part of the loss separately.
+
+**What the table tells you.** The average is `r fmt_m(stats_total["mean"])` while the middle year is `r fmt_m(stats_total["p50"])`, so neither alone describes the risk. The intervals are wide: VaR 99 could reasonably be anywhere from `r fmt_m(ci("var99", 0.8)[1])` to `r fmt_m(ci("var99", 0.8)[2])`. The part columns need not add to the total, except for the average, because the worst years for one part are not always the worst for the other.
+
+Simulation noise is small beside parameter uncertainty: the bootstrap 95% interval (200 resamples of whole parameter sets) is `r fmt_m(mc_ci_95[1])` to `r fmt_m(mc_ci_95[2])` for VaR 95 and `r fmt_m(mc_ci_99[1])` to `r fmt_m(mc_ci_99[2])` for VaR 99. Secondary loss is `r pct(stats_secondary["mean"] / stats_total["mean"])` of mean ALE and exceeds primary loss at the 95th and 99th percentiles, but not at the 75th (primary `r fmt_m(stats_primary["p75"], 2)`, secondary `r fmt_m(stats_secondary["p75"], 2)`).
+
+## Uncertainty around the loss curve {#sec-uncertainty}
+
+::: {#fig-fan}
+```{r}
+#| label: fan-plot
+#| fig-height: 5
+
+fan_q <- apply(prob_sets, 2, quantile, c(0.025, 0.1, 0.9, 0.975))
+tibble(loss = grid[fan_keep] / 1e6,
+       lo95 = fan_q[1, ], lo80 = fan_q[2, ], hi80 = fan_q[3, ], hi95 = fan_q[4, ],
+       pooled = colMeans(prob_sets)) |>
+  mutate(across(-loss, \(v) pmax(v, 1e-4))) |>
+  ggplot(aes(loss)) +
+  geom_ribbon(aes(ymin = lo95, ymax = hi95), fill = brand_accent, alpha = 0.18) +
+  geom_ribbon(aes(ymin = lo80, ymax = hi80), fill = brand_accent, alpha = 0.3) +
+  geom_line(aes(y = pooled), color = brand_primary, linewidth = 0.8) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  pct_axis() +
+  labs(x = "Annual loss threshold ($M)", y = "P(loss exceeds threshold), log scale")
+```
+
+The loss curve with parameter uncertainty.
+:::
+
+**How to read the plot.** The dark line is the same kind of curve as above: the chance that annual loss exceeds each amount. The shading shows how much that chance changes under different plausible values of the event rate and cost spread. The darker band holds 80% of the curves the model produced and the lighter band 95%. Read vertically at any dollar amount to see the range of probabilities.
+
+**What the plot tells you.** The shape of the risk is clearer than its level. At `r fmt_m(var_99)`, where the central estimate says 1%, the darker band runs from about `r pct(at_var99[1])` to `r pct(at_var99[2])`. A loss of that size could therefore be about `r round(0.01 / at_var99[1])` times less likely, or `r round(at_var99[2] / 0.01)` times more likely, than the headline suggests. Decisions that depend on the exact probability are fragile; decisions that hold across the whole band are safer.
+
+## Learning from a firm's own history {#sec-posterior}
+
+The worked example updates the prior with two hypothetical five-year records.
+
+```{r}
+#| label: tbl-posterior
+#| tbl-cap: "How a firm's incident history moves the frequency estimate and the loss figures."
+
+scenario_table <- function(rows, first) {
+  rows |>
+    transmute(scenario, round(lambda_mean, 2), lambda_90, fmt_d(mean), fmt_d(var95),
+              fmt_d(var99), map_chr(ci99, rng)) |>
+    house_table(col.names = c(first, "Mean λ", "90% interval for λ", "Mean ALE",
+                              "VaR 95", "VaR 99", "VaR 99 80% CI"))
+}
+scenario_table(history_rows, "History")
+```
+
+**How to read the table.** Each row is a possible record for one firm: no history, five years with no ransomware loss, or five years with one. "Mean λ" is the expected number of loss events per year after taking the record into account, followed by its likely range. The remaining columns show the resulting average loss, VaR 95, VaR 99, and the interval around VaR 99. The five-year records are invented examples.
+
+**What the table tells you.** Five quiet years cut VaR 99 from `r fmt_m(history_rows$var99[1])` to `r fmt_m(history_rows$var99[2])`, a real but limited reduction, because five years is little evidence about a rare event. One loss in five years gives `r fmt_m(history_rows$var99[3])`, still slightly below the starting point, since the starting assumption already expected more than one loss in five years. A clean record should not be read as proof of safety.
+
+::: {#fig-posterior}
+```{r}
+#| label: posterior-plot
+#| fig-height: 5
+
+map(history_runs, \(r) tibble(loss = grid / 1e6, prob = r$curve)) |>
+  list_rbind(names_to = "scenario") |>
+  mutate(scenario = factor(scenario, names(history))) |>
+  filter(loss <= x_max, prob >= 1e-4) |>
+  ggplot(aes(loss, prob, color = scenario)) +
+  geom_line(linewidth = 0.8) +
+  scale_color_manual(values = c(brand_primary, "#2E7D6B", brand_highlight), name = NULL) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  pct_axis() +
+  labs(x = "Annual loss threshold ($M)", y = "P(loss exceeds threshold), log scale")
+```
+
+The loss curve before and after updating on a five-year record.
+:::
+
+**How to read the plot.** Each line is a loss curve for one of the three records in the table above: the chance, on the vertical axis, that a year's loss exceeds the amount on the bottom axis. The dark line is the starting view with no history, the green line follows five quiet years, and the red line follows one loss in five years. A lower line means a given loss is less likely.
+
+**What the plot tells you.** Both records shift the curve downward without changing its shape much. History here informs how often losses happen, not how large they are, so severe outcomes stay possible even after quiet years. The gap between lines is smaller than the uncertainty band in the plot further up. A firm needs either many years of records or evidence from comparable firms to narrow the estimate materially.
+
+## Strength of the prior {#sec-prior}
+
+```{r}
+#| label: tbl-prior
+#| tbl-cap: "VaR under weaker and stronger frequency priors, with no firm history."
+
+scenario_table(prior_rows, "Prior")
+```
+
+**How to read the table.** A prior is the starting judgment about the event rate, before any firm data. Each row uses the same average rate with a different level of confidence: vague, the elicited base case, and one carrying four times as much weight. Compare the "90% interval for λ" column to see how confident each is, then the loss columns to see what that confidence changes and what it leaves alone.
+
+**What the table tells you.** VaR 99 moves little, between `r fmt_m(min(prior_rows$var99))` and `r fmt_m(max(prior_rows$var99))`, but its interval changes a great deal: `r rng(prior_rows$ci99[[1]]) |> str_replace_all("\\$", "\\\\$")` under the vague prior against `r rng(prior_rows$ci99[[3]]) |> str_replace_all("\\$", "\\\\$")` under the confident one. Claiming more certainty narrows the range far more than it moves the central figure. A board should ask what evidence supports any narrow interval before relying on it.

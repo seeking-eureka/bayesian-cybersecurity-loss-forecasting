@@ -10,9 +10,9 @@
 
 - **Target Audience:** Board members, risk committee chairs, CISOs, and CFOs at small- to mid-market fintech firms. Assumes financial numeracy; does not assume statistical background.
 
-- **Output Format:** HTML (self-contained)
+- **Output Format:** Quarto website, Medium tier (see `project_spec.md`)
 
-- **Render Command:** `quarto render index.qmd`
+- **Render Command:** `quarto render`
 
 - **Expected Output Path:** `docs/index.html`
 
@@ -42,64 +42,15 @@
 
 ---
 
-## 3. Document Sections — Required & Ordered
+## 3. Pages and Sections
 
-| # | Section | Purpose | Constraints |
-|---|---------|---------|-------------|
-| 3.1 | Setup | Libraries, brand colors, `theme_brand()` definition | No prose; code only |
-| 3.2 | Introduction | The ransomware problem for fintech firms; why qualitative risk labels fail; FAIR as the governing framework | 300–400 words; no charts |
-| 3.3 | The FAIR Model | Non-technical explanation of LEF × LM; primary vs. secondary loss; where Poisson, log-normal, and Monte Carlo fit; how this project extends FAIR at the tail | 350–450 words; one summary diagram or table showing the model structure |
-| 3.4 | Data & Parameter Calibration | Sources, assumptions, mean-matched severity, scope and limits; calibration table generated from the CSV | Length as needed; one calibration table |
-| 3.5 | The Loss Model | Poisson, log-normal, copula, two-dimensional Monte Carlo, Why Bayesian (about 250 words) | EVT not adopted: no loss data to fit a tail |
-| 3.6 | Results | ALE distribution (histogram + exceedance curve); VaR at 95th and 99th percentiles; primary vs. secondary breakdown | Minimum two interactive charts; one summary table |
-| 3.7 | Insights & Conclusion | 2–3 non-obvious insights drawn from model output; conclusion paragraph | 300–400 words (insights) + 150–200 words (conclusion); no bullets |
-| 3.8 | Session Information | `sessioninfo::session_info()` | `echo: false` |
+The page plan is in `project_spec.md`. Every table and plot has reader notes ("How to read", "What it tells you"). Insights: three, 300-400 words, no bullets. Conclusion: 150-200 words.
 
 ---
 
-## 4. YAML Header
+## 4. YAML
 
-```yaml
----
-title: "Bayesian Cybersecurity Loss Forecasting"
-subtitle: "A FAIR-Aligned Ransomware Risk Quantification Model for Fintech Firms"
-author: "Patrick Lefler"
-date: "[explicit date]"
-date-modified: "[explicit date]"
-format:
-  html:
-    code-fold: true
-    code-copy: true
-    code-overflow: wrap
-    code-tools: false
-    code-summary: "Display code"
-    df-print: kable
-    embed-math: true
-    embed-resources: true
-    fig-align: center
-    fig-height: 6
-    fig-width: 10
-    highlight-style: arrow
-    lightbox: true
-    linkcolor: "#0166CC"
-    number-sections: true
-    page-layout: full
-    smooth-scroll: true
-    theme: sandstone
-    toc: true
-    toc-depth: 3
-    toc-location: right
-    toc-title: "Contents"
-execute:
-  echo: true
-  warning: false
-  message: false
-html-math-method: mathjax
-knitr:
-  opts_chunk:
-    comment: "#>"
----
-```
+Site settings live in `_quarto.yml`. `index.qmd` alone carries `author`, `date` and `date-modified`; other pages have only `title` and `subtitle`. No abstract.
 
 ---
 
@@ -320,3 +271,4 @@ Patrick Lefler | https://www.linkedin.com/in/patricklefler/ | patrick-lefler.git
 
 - [2026-05-13] — INSTRUCTIONS.md created. Project scoped to ransomware scenario, small- to mid-market fintech firm. Data sources confirmed as Verizon DBIR and IBM Cost of a Data Breach Report. Section structure finalized. EVT decision deferred to build phase.
 - [2026-12-13] Review fixes applied: abstract removed, Bayesian layer added, mean-matched severity, EVT and `mc2d` not adopted. See CHANGELOG.md.
+- [2026-12-13] Converted to a five-page website with reader notes, reproducibility page and tests. Sections 3 and 4 replaced; `project_spec.md` governs the page plan.

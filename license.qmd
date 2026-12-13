@@ -1,0 +1,6 @@
+---
+title: MIT License
+format: html
+---
+
+{{< include LICENSE >}}

@@ -9,3 +9,6 @@ index_cache/
 /INSTRUCTIONS.html
 /LICENSE.html
 /images/temp.html
+# Website output in docs/ must be tracked, including page resource folders
+!docs/**/*_files/
+docs/search.json
