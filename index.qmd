@@ -2,7 +2,7 @@
 title: "Bayesian Cybersecurity Loss Forecasting"
 subtitle: "A Bayesian FAIR Model with Parameter Uncertainty"
 author: "Patrick Lefler"
-date: May 18, 2026
+date: April 23, 2026
 ---
 
 ```{r load}
