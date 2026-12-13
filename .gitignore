@@ -1,0 +1,8 @@
+/.quarto/
+**/*.quarto_ipynb
+
+index_cache/
+*_cache/
+.quarto/
+*_files/
+.DS_Store

@@ -1,0 +1,9 @@
+Baseline ($M), lambda = 0.3 , n = 100000 
+
+          mean 50%  75%   95%   99%
+total     2.72   0 2.62 14.87 28.58
+primary   1.01   0 0.78  5.73 10.96
+secondary 1.66   0 0.68  9.54 22.02
+
+Conditional VaR 95/99 (loss-event years): 26.02 43.11 
+Zero-year share: 0.7371 

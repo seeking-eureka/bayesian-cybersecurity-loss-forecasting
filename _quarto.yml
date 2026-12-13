@@ -1,5 +1,7 @@
 project:
   title: "rQuarto_bayesian_cybersecurity_loss_forecasting"
+  output-dir: docs
+  render:
+    - index.qmd
 
 editor: visual
-

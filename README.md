@@ -1,12 +1,12 @@
 # Bayesian Cybersecurity Loss Forecasting
 
-> A FAIR-aligned Monte Carlo model quantifying ransomware loss exposure for fintech firms — translating frequency and severity data from DBIR and IBM into a board-legible VaR distribution.
+> A Bayesian FAIR Model with Parameter Uncertainty: a Monte Carlo model quantifying ransomware loss exposure for fintech firms — translating frequency and severity data from DBIR and IBM into a board-legible VaR distribution.
 
 **Author:** Patrick Lefler
 
 **Published:** 2026-05-18
 
-**Rendered:** https://patrick-lefler.github.io/rQuarto_bayesian_cybersecurity_loss_forecasting_2026-05-18/
+**Rendered:** https://seeking-eureka.com/bayesian-cybersecurity-loss-forecasting/
 
 ---
 
@@ -18,17 +18,30 @@ Most fintech risk registers treat ransomware as a qualitative category. This mod
 
 ## Overview
 
-The model applies the Factor Analysis of Information Risk (FAIR) framework to a ransomware scenario at a small- to mid-market fintech firm. Loss Event Frequency is modeled as a Poisson random variable parameterized from Verizon's 2024 Data Breach Investigations Report. Loss Magnitude is modeled as a log-normal random variable with parameters back-solved from IBM's 2024 Cost of a Data Breach Report. Following FAIR's taxonomy, per-event loss is decomposed into primary loss (incident response, forensics, system restoration) and secondary loss (regulatory fines, litigation, breach notification, and lost business). A 100,000-trial Monte Carlo simulation aggregates these components into a full Annualized Loss Expectancy (ALE) distribution with VaR figures at the 95th and 99th percentiles.
+The model applies Factor Analysis of Information Risk (FAIR) to a ransomware scenario at a small- to mid-market fintech firm. Event frequency is Poisson with a Gamma prior that updates on a firm's own incident history. Primary loss (detection, response, restoration, notification) and secondary loss (lost business, post-breach support, fines, legal) are correlated log-normals whose means match IBM's 2024 financial industry breach cost. A two-dimensional Monte Carlo yields Value-at-Risk (VaR) with credible intervals. Ransom payments are out of scope.
+
+The base case has no firm incident history, so its posterior equals its prior. The intervals express stated judgment, not learning from data.
 
 ---
 
 ## Key Findings
 
-- **Secondary loss dominates at every percentile.** At the 95th percentile, secondary loss ($9.5M) is 1.7× primary loss ($5.7M). The gap widens further at the tail, reflecting the heavier regulatory and litigation exposure financial services firms carry relative to their direct response costs.
+- **A median annual loss of zero is a warning.** 74.0% of simulated years have no event, yet mean annual loss is $1.9M, VaR 95 is $10.6M (80% interval $5.6M to $14.7M) and VaR 99 is $21.9M (80% interval $14.0M to $28.1M).
 
-- **The VaR 99/mean ALE ratio is approximately 10.6×.** At $28.6M VaR 99 against a $2.7M mean, this distribution carries extreme tail leverage relative to credit or market risk benchmarks. Conventional operational risk reserve methodologies will systematically undercapitalize against a loss profile of this shape.
+- **The far tail rests on the least observed assumption.** IBM publishes no percentiles. Scaling the assumed severity spread from 0.8 to 1.5 times, with the mean held, moves VaR 99 from $18.1M to $27.5M while VaR 95 barely responds.
 
-- **The median ALE of $0.0M is a governance warning, not a reassurance.** At λ = 0.30, 74.1% of simulated years produce no event. Boards that anchor on the median miscalibrate their risk posture in precisely the way that precedes control atrophy and budget compression during quiet periods.
+- **Frequency is the management lever.** Cutting the event rate from 0.30 to 0.10 a year lowers expected annual loss by $1.2M and VaR 99 by $8.3M (point-estimate runs). The model does not show which controls achieve that.
+
+---
+
+## Reproduce
+
+```bash
+git clone https://github.com/seeking-eureka/bayesian-cybersecurity-loss-forecasting.git
+cd bayesian-cybersecurity-loss-forecasting
+Rscript -e "renv::restore()"
+quarto render
+```
 
 ---
 
@@ -36,8 +49,8 @@ The model applies the Factor Analysis of Information Risk (FAIR) framework to a 
 
 - **Language:** R
 - **Framework:** [Quarto](https://quarto.org/)
-- **Primary Libraries:** tidyverse, fitdistrplus, mc2d, plotly, kableExtra, patchwork
-- **Output:** Self-contained HTML report (`embed-resources: true`)
+- **Primary Libraries:** tidyverse, plotly, kableExtra
+- **Output:** Self-contained HTML report in `docs/`
 
 ---
 
@@ -45,38 +58,41 @@ The model applies the Factor Analysis of Information Risk (FAIR) framework to a 
 
 | Source | Use | Year |
 |--------|-----|------|
-| [Verizon Data Breach Investigations Report](https://www.verizon.com/business/resources/reports/dbir/) | Ransomware incident frequency — financial sector | 2024 |
-| [IBM Cost of a Data Breach Report](https://www.ibm.com/reports/data-breach) | Loss severity percentiles — financial services industry | 2024 |
+| [Verizon Data Breach Investigations Report](https://www.verizon.com/business/resources/reports/2024-dbir-data-breach-investigations-report.pdf) | Context for the frequency judgment | 2024 |
+| [IBM Cost of a Data Breach Report](https://www.ibm.com/downloads/documents/us-en/107a02e94948f4ec) | Mean breach cost and cost components | 2024 |
 
-No proprietary data, internal loss histories, or undocumented assumptions are used. All parameters are hardcoded with full source citations and auditable in the document's Data & Parameter Calibration section.
+IBM publishes averages, so the median anchors follow from matching those averages. The 90th percentile ratios (2.5x, 3.5x), the event rate, the dependence and the firm-size scalar are analyst assumptions. The event rate is informed by DBIR, not derived from it. Every input is labeled sourced, derived or assumption in `data/parameters.csv`.
 
 ---
 
 ## Repository Structure
 
 ```
-bayesian-cyber-loss/
-├── data/               # Calibrated parameter inputs
-├── scripts/            # Standalone R diagnostic scripts
-├── output/             # Rendered HTML report
-├── _brand.yml          # Brand configuration (Roboto, Space Mono, brand palette)
-├── _quarto.yml         # Project-level Quarto configuration
-├── INSTRUCTIONS.md     # Project standards, YAML constraints, writing rules
-└── index.qmd           # Main Quarto entry point
+.
+├── R/model.R           # Calibration and simulation functions
+├── data/               # parameters.csv, the only parameter input
+├── docs/               # Rendered report (GitHub Pages)
+├── images/             # Figure and table images
+├── scripts/            # Baseline, final and prior-elicitation checks
+├── renv/, renv.lock    # Pinned packages
+├── _brand.yml
+├── _quarto.yml
+├── CHANGELOG.md
+├── INSTRUCTIONS.md
+└── index.qmd
 ```
 
 ---
 
 ## Model Structure
 
-| FAIR Component | Distribution | Parameters |
+| FAIR Component | Distribution | Base case |
 |----------------|-------------|------------|
-| Loss Event Frequency (LEF) | Poisson | λ = 0.30 (base case) |
-| Primary Loss Magnitude | Log-normal | P₅₀ = $2.6M, P₉₀ = $6.5M |
-| Secondary Loss Magnitude | Log-normal | P₅₀ = $3.5M, P₉₀ = $12.2M |
-| Simulation trials | Monte Carlo | n = 100,000, seed = 42 |
-
-A sensitivity sweep across λ ∈ {0.10, 0.30, 0.50} is included in the Results section to show how the ALE distribution responds to changes in the firm's control posture.
+| Loss Event Frequency | Poisson, Gamma prior on the rate | Median 0.29 a year, 90% interval 0.10 to 0.62 |
+| Primary loss | Log-normal | Mean $2.57M per event, P90/P50 = 2.5 |
+| Secondary loss | Log-normal | Mean $3.51M per event, P90/P50 = 3.5 |
+| Dependence | Gaussian copula | ρ = 0.5 |
+| Simulation | Two-dimensional Monte Carlo | 1,000 parameter sets of 20,000 years, seed 42 |
 
 ---
 

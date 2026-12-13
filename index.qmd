@@ -1,39 +1,15 @@
 ---
 title: "Bayesian Cybersecurity Loss Forecasting"
-subtitle: "Translating Ransomware Exposure into Value-at-Risk"
+subtitle: "A Bayesian FAIR Model with Parameter Uncertainty"
 author: "Patrick Lefler"
-abstract:
-  "Qualitative risk labels - <b>High, Critical, Red</b> — fail to support the financial
-  decisions boards must make: capital allocation, insurance sizing, control investment,
-  and solvency planning. This project applies the Factor Analysis of Information Risk
-  (FAIR) framework to a ransomware scenario at a small- to mid-market financial
-  technology firm, producing a quantitative loss distribution in place of a label. </br>
-
-  
-  The model combines a Poisson frequency component, calibrated to Verizon's 2024 Data
-  Breach Investigations Report, with a log-normal severity component calibrated to
-  IBM's 2024 Cost of a Data Breach Report. Loss is decomposed into primary loss —
-  incident response, forensics, and system restoration — and secondary loss, which
-  captures regulatory fines, litigation, and reputational damage. A 100,000-trial
-  Monte Carlo simulation aggregates these components into a full Annualized Loss
-  Expectancy distribution. <br/>
-
- 
- The base-case results place the 95th percentile ALE at <b>$14.9M</b> and the 99th
-  percentile at <b>$28.6M</b>, with secondary loss accounting for the majority of exposure
-  at every percentile. The VaR 99 to mean ALE ratio of approximately <b>10.6x</b> identifies
-  cyber risk as a structurally distinct tail risk — one that conventional operational
-  risk reserve frameworks are not designed to absorb. The model is fully reproducible,
-  parameter-transparent, and updatable as threat conditions evolve."
 date: April 23, 2026
-project:
-  output-dir: docs
+date-modified: December 13, 2026
 format:
   html:
     code-fold: true
     code-copy: true
     code-overflow: wrap
-    code-tools: true
+    code-tools: false
     code-summary: "Display code"
     df-print: kable
     embed-math: true
@@ -44,7 +20,7 @@ format:
     highlight-style: arrow
     lightbox: true
     linkcolor: "#0166CC"
-    number-sections: false
+    number-sections: true
     page-layout: full
     smooth-scroll: true
     theme: sandstone
@@ -66,7 +42,6 @@ knitr:
 #| label: setup
 #| include: false
 
-# --- Default libraries ---
 library(kableExtra)   # Table formatting
 library(knitr)        # Document rendering
 library(plotly)       # Interactive chart wrapping
@@ -74,43 +49,18 @@ library(scales)       # Axis and label formatting
 library(sessioninfo)  # Session provenance
 library(tidyverse)    # Data manipulation and ggplot2
 
-# --- Project-specific libraries ---
-library(fitdistrplus) # MLE fitting for log-normal severity parameters
-library(mc2d)         # Two-dimensional Monte Carlo simulation
-library(evd)          # Extreme value distributions (GEV, GPD); retained pending EVT decision
-library(actuar)       # Heavy-tailed distributions and compound loss models
-library(patchwork)    # Multi-panel figure composition
-
-# ---------------------------------------------------------------------------
-# Brand colors
-# ---------------------------------------------------------------------------
 brand_primary   <- "#1A1A2E"
 brand_secondary <- "#16213E"
 brand_accent    <- "#0F3460"
 brand_highlight <- "#E94560"
-brand_surface   <- "#F5F5F5"
 brand_text      <- "#1A1A2E"
 
-brand_palette <- c(
-  primary   = brand_primary,
-  secondary = brand_secondary,
-  accent    = brand_accent,
-  highlight = brand_highlight
-)
-
-# ---------------------------------------------------------------------------
-# ggplot2 theme
-# ---------------------------------------------------------------------------
 theme_brand <- function(base_size = 12) {
   theme_minimal(base_size = base_size) +
     theme(
-      text             = element_text(family = "Roboto", color = brand_text),
+      text             = element_text(color = brand_text),
       plot.title       = element_text(size = base_size + 2, face = "bold",
                                       color = brand_primary, margin = margin(b = 8)),
-      plot.subtitle    = element_text(size = base_size, color = brand_secondary,
-                                      margin = margin(b = 12)),
-      plot.caption     = element_text(size = base_size - 2, color = "#6E6E73",
-                                      hjust = 0, margin = margin(t = 10)),
       axis.title       = element_text(size = base_size - 1, color = brand_secondary),
       axis.text        = element_text(size = base_size - 2, color = brand_text),
       panel.grid.major = element_line(color = "#E5E5E5", linewidth = 0.4),
@@ -118,586 +68,575 @@ theme_brand <- function(base_size = 12) {
       legend.position  = "bottom",
       legend.title     = element_text(size = base_size - 1, face = "bold"),
       legend.text      = element_text(size = base_size - 2),
-      strip.text       = element_text(size = base_size - 1, face = "bold",
-                                      color = brand_primary),
       plot.background  = element_rect(fill = "#FEFEFA", color = NA),
       panel.background = element_rect(fill = "#FEFEFA", color = NA)
     )
 }
 
 theme_set(theme_brand())
-```
 
-## Introduction
-
-Ransomware is the defining financial risk event of the current threat environment — not because it is the most frequent attack vector, but because its cost profile is unlike any other. A single incident can simultaneously trigger direct recovery costs, regulatory exposure, litigation, and reputational damage that compounds over months. For a small- to mid-market fintech firm, which typically operates with lean security staffing, constrained incident response capacity, and heightened regulatory scrutiny, a ransomware event is not a recoverable inconvenience. It is a potential solvency event.
-
-Despite this, most fintech risk registers still treat ransomware as a qualitative category. Analysts label it "High" or "Critical," assign it a traffic-light color, and move on. The problem is structural: qualitative labels carry no financial meaning. A board cannot compare a "High" cybersecurity risk against a loan portfolio's expected credit loss, allocate capital against it, or evaluate whether a proposed control investment is justified relative to the risk it reduces. The vocabulary of qualitative risk assessment and the vocabulary of financial decision-making are mutually unintelligible.
-
-This project applies the Factor Analysis of Information Risk (FAIR) framework to close that gap. FAIR treats risk as the probable frequency and probable magnitude of future financial loss — a definition that maps directly onto the tools financial decision-makers already use. By modeling the two components of risk separately and combining them through Monte Carlo simulation, the analysis produces a distribution of probable annualized loss outcomes for a specific, well-defined scenario: a ransomware incident at a small- to mid-market fintech firm. The output is not a label. It is a loss curve — a range of plausible financial outcomes with associated probabilities, expressed in dollars.
-
-The frequency model draws on incident data from the Verizon Data Breach Investigations Report (DBIR), which documented ransomware as a factor in 23.0% of all confirmed breaches in its 2024 edition, affecting 92.0% of industries and representing the dominant action type in financially motivated system intrusion events. The severity model is calibrated to IBM's 2024 Cost of a Data Breach Report, which placed the average ransomware breach cost at \$4.91 million globally, with financial services firms incurring average breach costs of \$6.08 million — the second highest of any industry. These figures inform the log-normal severity distribution's parameterization and establish the scenario's empirical grounding.
-
-The analysis decomposes total loss into two components following FAIR's taxonomy. Primary loss captures the direct costs of the event itself: incident response, forensic investigation, system restoration, and ransom payment if applicable. Secondary loss captures the downstream consequences: regulatory fines, litigation, notification costs, and reputational damage expressed as lost business. This separation matters because the two components have different time horizons, different probability structures, and different implications for risk mitigation. Collapsing them into a single figure obscures information a board needs.
-
-The final output — an Annualized Loss Expectancy (ALE) distribution with Value-at-Risk (VaR) figures at the 95th and 99th percentiles — gives the board a financially legible risk statement: not "ransomware risk is high," but "there is a 5.0% probability that annual loss from a ransomware event exceeds \$X.XM." That is a number a CFO can work with.
-
-## The FAIR Model
-
-FAIR is a quantitative risk framework developed by Jack Jones in 2005 and maintained by the FAIR Institute as an open standard. Its core claim is straightforward: risk is the probable frequency and probable magnitude of future loss. Everything else in the framework is a structured method for estimating those two quantities with appropriate precision — and for communicating the result in financial terms a decision-maker can act on.
-
-The framework decomposes risk into two primary components. Loss Event Frequency (LEF) answers the question: how often, in a given year, is a loss event likely to occur? Loss Magnitude (LM) answers: when a loss event occurs, how much does it cost? Risk — expressed as annualized loss exposure — is derived by combining these two components across thousands of simulated scenarios. The result is not a single number but a distribution of outcomes, each with an associated probability.
-
-This project follows that structure directly. LEF is modeled as a Poisson random variable, which is the natural choice for count-based events that occur independently over a fixed time interval. LM is modeled as a log-normal random variable, which captures the right-skewed, strictly positive character of financial loss data — most incidents cost a moderate amount, but the tail extends far to the right. A Monte Carlo simulation draws repeatedly from both distributions, multiplies the draws, and accumulates the results into the ALE distribution shown in the Results section.
-
-FAIR further decomposes LM into two components that this analysis treats separately. Primary loss covers the direct, immediate costs of the event: incident response labor, forensic investigation, system restoration, and ransom payment where applicable. Secondary loss covers the downstream consequences that materialize over a longer horizon: regulatory fines, litigation and legal defense, breach notification and credit monitoring, and reputational damage expressed as lost or deferred revenue. The two components are modeled with distinct log-normal parameterizations and combined additively in each simulation trial. Table 1 summarizes the full model structure.
-
-```{r}
-#| label: tbl-fair-model
-#| echo: true
-
-fair_model <- tibble::tribble(
-  ~`FAIR Component`,      ~`Plain-English Definition`,                                              ~`This Model`,                          ~`Distribution`,
-  "Threat Event Frequency (TEF)", "How often a threat actor attempts an action against an asset",  "Ransomware attempt rate, financial sector", "Poisson (λ informed by DBIR)",
-  "Vulnerability",                "Probability that a threat event results in a loss event",        "Proportion of attempts that succeed",      "Implicit in LEF parameterization",
-  "Loss Event Frequency (LEF)",   "How often a loss event actually occurs in a given year",         "Expected ransomware incidents per year",    "Poisson (λ = 0.30)",
-  "Primary Loss Magnitude (PLM)", "Direct, immediate financial cost of the loss event",             "IR, forensics, restoration, ransom",        "Log-normal (μ, σ from IBM CODB)",
-  "Secondary Loss Magnitude (SLM)", "Downstream costs: fines, litigation, reputational damage",    "Regulatory, legal, notification, lost business", "Log-normal (μ, σ derived)",
-  "Loss Magnitude (LM)",          "Total per-event cost: PLM + SLM",                               "Combined per-incident loss",               "Sum of PLM and SLM draws",
-  "Annualized Loss Expectancy (ALE)", "Expected total loss over a one-year horizon",               "Annual loss distribution from simulation",  "Monte Carlo aggregate (n = 100,000)"
-)
-
-kable(
-  fair_model,
-  format    = "html",
-  caption   = "FAIR Model Structure — Component Definitions and Model Choices",
-  col.names = c("FAIR Component", "Plain-English Definition", "This Model", "Distribution")
-) |>
-  kable_styling(
-    bootstrap_options = c("striped", "hover", "condensed"),
-    full_width        = TRUE,
-    position          = "left",
-    font_size         = 13
-  ) |>
-  column_spec(1, bold = TRUE, width = "18%") |>
-  column_spec(2, width = "28%") |>
-  column_spec(3, width = "28%") |>
-  column_spec(4, width = "26%")
-```
-
-One departure from standard FAIR practice is worth stating explicitly. Most FAIR practitioners parameterize frequency and magnitude using the beta-PERT distribution, which asks subject matter experts to supply a minimum, most likely, and maximum estimate. This project substitutes Poisson and log-normal distributions in their place, parameterized directly from published industry data rather than expert elicitation. The advantage is empirical grounding: the parameters are auditable and traceable to cited sources rather than dependent on a specific analyst's judgment. The tradeoff is that the model is less flexible for organizations with internal loss data that deviates materially from industry averages. Section 3.4 documents all parameter values and their sources in full.
-
-## Data & Parameter Calibration
-
-All model parameters are derived from two publicly available annual reports: the Verizon Data Breach Investigations Report (DBIR) and the IBM Cost of a Data Breach Report. No proprietary data, internal loss histories, or undocumented assumptions are used. Every value in Table 2 can be verified against the cited source.
-
-**Frequency parameterization.** The Poisson lambda (λ) represents the expected number of ransomware loss events per year for a small- to mid-market fintech firm. The 2024 DBIR reported ransomware as a confirmed action in 23.0% of all verified breaches across 10,626 incidents, affecting 92.0% of industries. Within the financial and insurance sector specifically, system intrusion — the incident classification pattern that encompasses ransomware — was among the top breach patterns. For a firm of this size and sector, a base rate of approximately 0.30 expected incidents per year (roughly one event every three to four years) is a defensible central estimate, consistent with DBIR sector-level frequency data and the operational profile of a firm without a mature security operations capability. The Poisson distribution naturally allows for zero-event years (the most probable single outcome at λ = 0.30) while accommodating the possibility of two or more events in a given year.
-
-**Severity parameterization.** The log-normal distribution is parameterized on the natural-log scale using μ (the mean of log-losses) and σ (the standard deviation of log-losses). These are back-solved from the IBM report's published percentile figures using `qlnorm()`. The 2024 IBM Cost of a Data Breach Report placed the average ransomware breach cost at \$4.91M globally and the average for financial services firms at \$6.08M — the second highest of any industry. The global average breach cost of \$4.88M was composed of approximately \$2.08M in direct costs (detection, escalation, notification, and response) and \$2.80M in post-breach and lost-business costs. This decomposition directly informs the primary/secondary split described below.
-
-**Primary/secondary loss split.** IBM's 2024 report attributed \$2.80M of the \$4.88M global average — approximately 57.4% — to lost business, post-breach customer support, and regulatory fines. The complementary 42.6% covers detection, escalation, notification, and response activities. Applied to the financial services average of \$6.08M and rounded to one decimal place, this yields a working split of approximately \$2.6M primary and \$3.5M secondary. These figures serve as the 50th-percentile anchors for each log-normal distribution. The 90th percentile is set at 2.5× the median for primary loss and 3.5× the median for secondary loss, reflecting the heavier regulatory and litigation tail that financial services firms face relative to the global average. Both multipliers are documented assumptions, not derived values, and are flagged as sensitivity parameters in the Results section.
-
-### Load Parameters Workflow
-
-```{r}
-#| label: load-parameters
-#| echo: true
-
-# ---------------------------------------------------------------------------
-# Single source of truth for all model parameters.
-# To update for a new report year: edit data/parameters.csv only.
-# No changes to simulation code are required provided column names are stable.
-# ---------------------------------------------------------------------------
-params_raw <- readr::read_csv(
-  "data/parameters.csv",
-  show_col_types = FALSE
-)
-
-# Verify required parameter IDs are present before proceeding
-required_ids <- c(
-  "LEF_LAMBDA",
-  "PLM_P50", "PLM_P90",
-  "SLM_P50", "SLM_P90",
-  "MC_TRIALS", "MC_SEED"
-)
-
-missing_ids <- setdiff(required_ids, params_raw$parameter_id)
-
-if (length(missing_ids) > 0) {
-  stop(
-    "parameters.csv is missing required parameter IDs: ",
-    paste(missing_ids, collapse = ", ")
-  )
+# fmt_d() is for tables and plots; fmt_m() escapes the dollar sign for prose.
+fmt_d <- function(x, digits = 1) {
+  paste0("$", formatC(x / 1e6, format = "f", digits = digits, big.mark = ","), "M")
 }
+fmt_m <- function(x, digits = 1) paste0("\\", fmt_d(x, digits))
+pct   <- function(x, digits = 1) paste0(formatC(100 * x, format = "f", digits = digits), "%")
+rng   <- function(x) paste(fmt_d(x[1]), "to", fmt_d(x[2]))
 
-message("parameters.csv loaded successfully — ",
-        nrow(params_raw), " rows, ",
-        n_distinct(params_raw$source_id), " source(s).")
+house_table <- function(data, ...) {
+  kable(data, format = "html", ...) |>
+    kable_styling(
+      bootstrap_options = c("striped", "hover", "condensed"),
+      full_width = TRUE, position = "left", font_size = 13
+    ) |>
+    column_spec(1, bold = TRUE)
+}
 ```
-
-### Parameter Calibration
-
-Parameter calibration is necessary because raw numbers from two annual reports do not automatically become model parameters. Instead, they require a documented translation step that converts published industry averages into the specific distributional inputs the simulation engine consumes. This section records that translation in full: every value entering the model is traced to its source, and every assumption made in the absence of a directly published figure is stated explicitly rather than embedded silently in the code.
 
 ```{r}
-#| label: tbl-parameters
-#| echo: true
-
-params <- tibble::tribble(
-  ~Parameter,             ~Symbol,   ~Value,       ~Basis,                                ~Source,
-  "Poisson rate (annual)", "λ",      "0.30",        "~1 event per 3–4 years; fintech, no mature SOC", "Verizon DBIR 2024 — financial sector system intrusion frequency",
-  "Primary LM — median",  "P₅₀",    "$2.6M",       "42.6% of $6.08M financial services average",     "IBM Cost of a Data Breach 2024 — financial industry",
-  "Primary LM — 90th pct","P₉₀",    "$6.5M",       "2.5× median; moderate operational tail",          "Derived assumption — see sensitivity note",
-  "Secondary LM — median","S₅₀",    "$3.5M",       "57.4% of $6.08M financial services average",     "IBM Cost of a Data Breach 2024 — lost business + post-breach costs",
-  "Secondary LM — 90th pct","S₉₀",  "$12.2M",      "3.5× median; regulatory and litigation tail",    "Derived assumption — see sensitivity note",
-  "Monte Carlo trials",   "n",       "100,000",     "Standard for stable percentile convergence",      "FAIR Institute best practice",
-  "Random seed",          "—",       "42",          "Reproducibility",                                 "—"
-)
-
-kable(
-  params,
-  format    = "html",
-  caption   = "Model Parameter Calibration — Sources and Values",
-  col.names = c("Parameter", "Symbol", "Value", "Basis", "Source")
-) |>
-  kable_styling(
-    bootstrap_options = c("striped", "hover", "condensed"),
-    full_width        = TRUE,
-    position          = "left",
-    font_size         = 13
-  ) |>
-  column_spec(1, bold = TRUE, width = "20%") |>
-  column_spec(2, width = "8%") |>
-  column_spec(3, width = "10%") |>
-  column_spec(4, width = "27%") |>
-  column_spec(5, width = "35%")
+#| label: model-code
+#| file: R/model.R
 ```
-
-Two parameters warrant specific attention before the model is run. First, λ = 0.30 is a sector-level estimate for a firm without compensating controls. Organizations with mature endpoint detection, tested backups, and network segmentation would reasonably use a lower value; organizations with known gaps or prior incidents might use a higher one. The Results section includes a brief sensitivity sweep across λ ∈ \[0.10, 0.30, 0.50\] to show how the ALE distribution shifts. Second, the 90th-percentile multipliers for primary and secondary loss are the single most consequential assumptions in the model — the tail behavior of the ALE distribution is more sensitive to σ than to λ. These multipliers are conservative by design and should be revisited if the organization has internal loss data that suggests a narrower or wider severity range.
-
-## The Loss Model
-
-The model has three sequential layers: a frequency draw, a severity draw for each event that occurs, and an aggregation step that sums the per-event losses into an annual total. Each layer is implemented in R and runs 100,000 simulation trials to ensure stable convergence at the tail percentiles that matter most for the VaR output.
-
-### Frequency model
-
-LEF follows a Poisson distribution with λ = 0.30. In each trial, a single draw from `rpois(1, lambda = 0.30)` returns the number of ransomware loss events that occur in that simulated year. At λ = 0.30, roughly 74.1% of trials produce zero events, 22.2% produce exactly one event, and the remaining 3.7% produce two or more. This distribution is not pessimistic — it reflects the base rate for a firm without a mature security operations capability, as calibrated to the DBIR financial sector data documented in Section 3.4.
-
-### Severity model
-
-When one or more events occur in a trial, each event draws an independent loss amount from the primary and secondary log-normal distributions. The log-normal parameters μ and σ are back-solved from the IBM-derived 50th and 90th percentile anchors using `qlnorm()`. This back-solve is performed once at the top of the simulation chunk and cached as scalar constants so the parameterization is fully transparent and reproducible.
-
-The back-solve for a log-normal given two percentile anchors uses the system of equations:
-
-$$\mu = \frac{\ln(P_{50}) \cdot z_{90} - \ln(P_{90}) \cdot z_{50}}{z_{90} - z_{50}}$$
-
-$$\sigma = \frac{\ln(P_{90}) - \ln(P_{50})}{z_{90} - z_{50}}$$
-
-where $z_{50} = 0$ and $z_{90} \approx 1.282$ are the standard normal quantiles corresponding to the 50th and 90th percentiles respectively. This simplifies to $\mu = \ln(P_{50})$ and $\sigma = (\ln(P_{90}) - \ln(P_{50})) / 1.282$.
-
-### Simulation engine
-
-Per-event total loss is the sum of the primary and secondary draws. Annual loss in each trial is the sum of per-event losses across however many events occurred — zero if no events occurred. The full ALE distribution is the vector of 100,000 annual totals.
 
 ```{r}
 #| label: simulation
-#| cache: true
 
-# ---------------------------------------------------------------------------
-# Pull all parameter values from params_raw (loaded in load-parameters chunk).
-# To change any value: edit data/parameters.csv — do not edit here.
-# ---------------------------------------------------------------------------
-get_param <- function(id) {
-  params_raw |>
-    dplyr::filter(parameter_id == id) |>
-    dplyr::pull(value_numeric)
+p <- read_params()
+base_sev <- severity(p)
+grid <- seq(0, 2e8, length.out = 4001)
+
+# Headline results: posterior-predictive distribution from a two-dimensional
+# Monte Carlo (outer loop: parameters; inner loop: simulated years).
+run_predictive <- function(alpha = p$alpha, beta = p$beta,
+                           k = p$obs_k, years = p$obs_t) {
+  set.seed(p$seed)
+  sets <- draw_parameter_sets(p, p$n_sets, alpha, beta, k, years)
+  c(simulate_2d(p, sets, grid = grid), list(sets = sets))
+}
+pp <- run_predictive()
+
+pp_sorted <- sort(pp$total)
+var_95 <- quantile(pp$total, 0.95, names = FALSE)
+var_99 <- quantile(pp$total, 0.99, names = FALSE)
+stats_total     <- loss_stats(pp$total)
+stats_primary   <- loss_stats(pp$primary)
+stats_secondary <- loss_stats(pp$secondary)
+p_zero <- mean(pp$total == 0)
+
+ci <- function(stat, level) {
+  quantile(pp$per_set[, stat], c((1 - level) / 2, (1 + level) / 2), names = FALSE)
 }
 
-lambda_base <- get_param("LEF_LAMBDA")
-n_trials    <- as.integer(get_param("MC_TRIALS"))
-mc_seed     <- as.integer(get_param("MC_SEED"))
+set.seed(p$seed)
+mc_ci_95 <- boot_var(pp$exceed, grid, p$n_inner, 0.95)
+mc_ci_99 <- boot_var(pp$exceed, grid, p$n_inner, 0.99)
 
-primary_p50 <- get_param("PLM_P50")
-primary_p90 <- get_param("PLM_P90")
-secondary_p50 <- get_param("SLM_P50")
-secondary_p90 <- get_param("SLM_P90")
-
-set.seed(mc_seed)
-
-# ---------------------------------------------------------------------------
-# Back-solve log-normal parameters from IBM percentile anchors
-# mu    = log(P50)
-# sigma = (log(P90) - log(P50)) / qnorm(0.90)
-# ---------------------------------------------------------------------------
-z90 <- qnorm(0.90)   # 1.281552
-
-primary_mu    <- log(primary_p50)
-primary_sigma <- (log(primary_p90) - log(primary_p50)) / z90
-
-secondary_mu    <- log(secondary_p50)
-secondary_sigma <- (log(secondary_p90) - log(secondary_p50)) / z90
-
-# ---------------------------------------------------------------------------
-# Core simulation function — returns vector of annual totals
-# ---------------------------------------------------------------------------
-simulate_ale <- function(lambda, n = n_trials,
-                         pmu = primary_mu,   psig = primary_sigma,
-                         smu = secondary_mu, ssig = secondary_sigma) {
-
-  vapply(seq_len(n), function(i) {
-
-    n_events <- rpois(1, lambda)
-
-    if (n_events == 0L) return(0)
-
-    primary_loss   <- rlnorm(n_events, meanlog = pmu, sdlog = psig)
-    secondary_loss <- rlnorm(n_events, meanlog = smu, sdlog = ssig)
-
-    sum(primary_loss + secondary_loss)
-
-  }, numeric(1))
+# Point-estimate runs for one-way sensitivities. The shared seed gives common
+# random numbers, so differences between rows reflect the input changed.
+run_point <- function(lambda = p$lambda, sev = base_sev, rho = p$rho) {
+  set.seed(p$seed)
+  simulate_losses(p$n_trials, lambda, sev, rho)
 }
+point <- run_point()
 
-# ---------------------------------------------------------------------------
-# Base-case simulation (λ = 0.30)
-# ---------------------------------------------------------------------------
-ale_base <- simulate_ale(lambda = lambda_base)
-
-# ---------------------------------------------------------------------------
-# Decomposed simulations — primary and secondary separately for breakdown chart
-# ---------------------------------------------------------------------------
-simulate_decomposed <- function(lambda, n = n_trials,
-                                pmu = primary_mu,   psig = primary_sigma,
-                                smu = secondary_mu, ssig = secondary_sigma) {
-
-  results <- vapply(seq_len(n), function(i) {
-
-    n_events <- rpois(1, lambda)
-
-    if (n_events == 0L) return(c(primary = 0, secondary = 0))
-
-    p_loss <- sum(rlnorm(n_events, meanlog = pmu, sdlog = psig))
-    s_loss <- sum(rlnorm(n_events, meanlog = smu, sdlog = ssig))
-
-    c(primary = p_loss, secondary = s_loss)
-
-  }, numeric(2))
-
-  tibble::tibble(
-    primary   = results["primary",  ],
-    secondary = results["secondary", ]
-  )
-}
-
-decomp_base <- simulate_decomposed(lambda = lambda_base)
-
-# ---------------------------------------------------------------------------
-# Sensitivity simulations — λ ∈ {0.10, 0.30, 0.50}
-# ---------------------------------------------------------------------------
-ale_low  <- simulate_ale(lambda = 0.10)
-ale_high <- simulate_ale(lambda = 0.50)
-
-sensitivity_df <- dplyr::bind_rows(
-  tibble::tibble(lambda = "λ = 0.10 (mature controls)", ale = ale_low),
-  tibble::tibble(lambda = "λ = 0.30 (base case)",       ale = ale_base),
-  tibble::tibble(lambda = "λ = 0.50 (elevated exposure)", ale = ale_high)
-) |>
-  dplyr::mutate(lambda = factor(lambda, levels = c(
-    "λ = 0.10 (mature controls)",
-    "λ = 0.30 (base case)",
-    "λ = 0.50 (elevated exposure)"
-  )))
-
-# ---------------------------------------------------------------------------
-# Summary statistics
-# ---------------------------------------------------------------------------
-var_summary <- tibble::tibble(
-  Metric      = c("Mean ALE", "Median ALE (P50)",
-                  "75th Percentile", "95th Percentile (VaR 95)",
-                  "99th Percentile (VaR 99)"),
-  `Total ALE` = quantile(ale_base, probs = c(NA, 0.50, 0.75, 0.95, 0.99),
-                         na.rm = TRUE) |>
-    (\(q) c(mean(ale_base), q[2:5]))(),
-  `Primary`   = quantile(decomp_base$primary,
-                         probs = c(NA, 0.50, 0.75, 0.95, 0.99),
-                         na.rm = TRUE) |>
-    (\(q) c(mean(decomp_base$primary), q[2:5]))(),
-  `Secondary` = quantile(decomp_base$secondary,
-                         probs = c(NA, 0.50, 0.75, 0.95, 0.99),
-                         na.rm = TRUE) |>
-    (\(q) c(mean(decomp_base$secondary), q[2:5]))()
+# Checks: the render stops if any of these fail.
+analytic_zero <- dnbinom(0, size = p$alpha + p$obs_k,
+                         prob = (p$beta + p$obs_t) / (p$beta + p$obs_t + 1))
+stopifnot(
+  all.equal(pp$total, pp$primary + pp$secondary),
+  abs(mean(point$total == 0) - dpois(0, p$lambda)) < 0.005,
+  abs(p_zero - analytic_zero) < 0.005,
+  abs(mean(point$total) / (p$lambda * mean_event_loss(base_sev)) - 1) < 0.02,
+  abs(mean(pp$total) / (mean(pp$sets$lambda) * mean_event_loss(base_sev)) - 1) < 0.02,
+  p$mode != "mean_match" ||
+    abs(pp$mean_event_loss / (p$fs_mean * p$size) - 1) < 0.01,
+  var_95 < var_99
 )
 ```
 
-## Results
+## Introduction {#sec-intro}
 
-The 100,000-trial Monte Carlo simulation produces a full distribution of probable annual loss outcomes for the base-case scenario (λ = 0.30). The three charts below present that distribution from three angles: the overall ALE histogram with primary/secondary decomposition, the exceedance probability curve with VaR thresholds marked, and the sensitivity of the ALE distribution to the frequency assumption.
+Ransomware is rarely the most frequent event on a fintech risk register, but its cost profile is unusual: one incident can bring recovery costs, lost business, regulatory exposure and litigation together. Most registers still record it as "High" or "Critical". A board cannot set that label against expected credit loss, size insurance with it, or judge whether a control is worth its price.
 
-### Annualized loss expectancy (ALE) distribution
+This report applies Factor Analysis of Information Risk (FAIR) to one scenario, a ransomware loss event at a small- to mid-market fintech firm, and produces a loss curve in dollars. Frequency is Poisson, severity is log-normal, and a Monte Carlo simulation combines them. Severity is calibrated to IBM's 2024 average breach cost for financial services, `r fmt_m(p$fs_mean, 2)` per event. Frequency and the spread of severity are analyst judgments, so the model carries uncertainty about them through to the results.
 
-::: {.callout-note icon = false}
+The headline result: in 1 year out of 20, annual loss exceeds `r fmt_m(var_95)` (95th percentile Value-at-Risk, VaR 95; 80% credible interval `r fmt_m(ci("var95", 0.8)[1])` to `r fmt_m(ci("var95", 0.8)[2])`). In 1 year out of 100 it exceeds `r fmt_m(var_99)` (VaR 99; 80% interval `r fmt_m(ci("var99", 0.8)[1])` to `r fmt_m(ci("var99", 0.8)[2])`). The average annual loss is `r fmt_m(stats_total["mean"])`, yet `r pct(p_zero)` of simulated years contain no event at all.
 
-## A primer on annualized loss expectancy distributions
+Loss is split into two parts. Primary loss, the direct cost of responding, averages `r fmt_m(stats_primary["mean"])` a year. Secondary loss, meaning lost business, post-breach support, fines and legal costs, averages `r fmt_m(stats_secondary["mean"])`. Ransom payments are excluded, so a firm that might pay one should read these figures as incomplete.
 
-An annualized loss expectancy distribution displays the range of total financial losses a firm might absorb in a single year from a specific risk event. Rather than predicting one outcome, it maps thousands of simulated scenarios into a curve — revealing not just what the average year looks like, but how bad the worst 5% or 1% of years could be. The shape of the distribution carries as much information as any single number within it: a wide, right-skewed curve signals that catastrophic outcomes, while rare, are plausible and should anchor capital and insurance planning rather than the average alone.
+Those intervals are wide, and they should be. No firm incident history enters the base case, so they express prior judgment about frequency and severity, not evidence learned from data. The model shows how that judgment would move once a firm records its own history.
 
-:::
+## The FAIR Model {#sec-fair}
+
+FAIR was developed by Jack Jones and is published as an open standard by The Open Group. Its core claim is that risk is the probable frequency and probable magnitude of future loss. Loss Event Frequency (LEF) asks how often a loss event occurs in a year. Loss Magnitude (LM) asks what each event costs. Combining the two across many simulated years gives the distribution of Annualized Loss Expectancy (ALE).
+
+LM has two parts. Primary loss covers the direct response: detection, escalation, forensics, restoration and breach notification, matching IBM's direct-cost categories. Secondary loss covers what follows: lost business, post-breach customer support, regulatory fines and legal costs. Ransom payments are outside the scope of this model, because IBM's cost figures exclude them. @tbl-fair-model sets out the structure.
 
 ```{r}
-#| label: fig-ale-histogram
-#| fig-cap: "Simulated annual loss distribution decomposed into primary and secondary loss components (λ = 0.30, n = 100,000 trials). Trials with zero events — approximately 74.1% of the distribution — are excluded to focus the view on loss-event years. VaR thresholds at the 95th and 99th percentiles are marked. The long right tail reflects the log-normal severity assumption; most loss-event years cluster below $5M, but the tail extends well beyond $20M."
+#| label: tbl-fair-model
+#| tbl-cap: "FAIR model structure: component definitions and model choices."
 
-ale_plot_df <- tibble::tibble(
-  primary   = decomp_base$primary,
-  secondary = decomp_base$secondary,
-  total     = decomp_base$primary + decomp_base$secondary
+tribble(
+  ~`FAIR component`, ~`Plain-English definition`, ~`This model`, ~Distribution,
+  "Threat Event Frequency (TEF)", "How often a threat actor acts against an asset", "Not modeled separately", "Folded into LEF",
+  "Vulnerability", "Probability that a threat event becomes a loss event", "Not modeled separately", "Folded into LEF",
+  "Loss Event Frequency (LEF)", "How often a loss event occurs in a year", "Ransomware loss events per year", "Poisson, with a Gamma prior on the rate",
+  "Primary loss", "Direct cost of the event", "Detection, response, restoration, notification", "Log-normal",
+  "Secondary loss", "Downstream cost", "Lost business, post-breach support, fines, legal", "Log-normal, correlated with primary",
+  "Loss Magnitude (LM)", "Total cost per event", "Primary plus secondary", "Sum of the two draws",
+  "Annualized Loss Expectancy (ALE)", "Total loss over one year", "Annual loss distribution", "Two-dimensional Monte Carlo"
 ) |>
-  dplyr::filter(total > 0) |>
-  tidyr::pivot_longer(c(primary, secondary),
-                      names_to  = "component",
-                      values_to = "loss") |>
-  dplyr::mutate(
-    component = dplyr::recode(component,
-                              primary   = "Primary loss",
-                              secondary = "Secondary loss"),
-    loss_m = loss / 1e6
-  )
-
-var_95 <- quantile(ale_base[ale_base > 0], 0.95) / 1e6
-var_99 <- quantile(ale_base[ale_base > 0], 0.99) / 1e6
-
-p_hist <- ggplot(ale_plot_df, aes(x = loss_m, fill = component)) +
-  geom_histogram(
-    binwidth = 0.5,
-    position = "stack",
-    alpha    = 0.85,
-    color    = "white",
-    linewidth = 0.15
-  ) +
-  geom_vline(xintercept = var_95, color = brand_highlight,
-             linewidth = 0.8, linetype = "dashed") +
-  geom_vline(xintercept = var_99, color = brand_primary,
-             linewidth = 0.8, linetype = "dashed") +
-  annotate("text", x = var_95 + 0.3, y = Inf,
-           label = paste0("VaR 95\n$", round(var_95, 1), "M"),
-           vjust = 1.4, hjust = 0, size = 3.2,
-           color = brand_highlight) +
-  annotate("text", x = var_99 + 0.3, y = Inf,
-           label = paste0("VaR 99\n$", round(var_99, 1), "M"),
-           vjust = 1.4, hjust = 0, size = 3.2,
-           color = brand_primary) +
-  scale_fill_manual(
-    values = c("Primary loss"   = brand_accent,
-               "Secondary loss" = brand_highlight),
-    name   = NULL
-  ) +
-  scale_x_continuous(
-    labels = scales::dollar_format(suffix = "M", scale = 1),
-    limits = c(0, 30)
-  ) +
-  scale_y_continuous(labels = scales::comma) +
-  labs(
-    x = "Annual loss ($M)",
-    y = "Simulation trials"
-  ) +
-  theme_brand()
-
-ggplotly(p_hist, tooltip = c("x", "y", "fill")) |>
-  layout(legend = list(orientation = "h", y = -0.15))
+  house_table()
 ```
 
-### Exceedance probability curve
+One departure from common FAIR practice matters. FAIR practitioners often elicit minimum, most likely and maximum values and fit a beta-PERT distribution. This model uses Poisson and log-normal distributions, anchors the average severity to published data, and states each remaining judgment as a parameter with its own uncertainty.
 
-::: {.callout-note icon = false}
+## Data and Parameter Calibration {#sec-calibration}
 
-## A primer on exceedance probability curves
+Two annual reports inform the model: the Verizon Data Breach Investigations Report (DBIR) and the IBM Cost of a Data Breach Report. They do not determine it. @tbl-parameters labels every input as **sourced** (published figure), **derived** (calculated from published figures) or **assumption** (analyst judgment).
 
-An exceedance probability curve answers the question for every dollar threshold on the horizontal axis: what is the probability that annual loss exceeds that amount? Reading from left to right, the curve declines as the threshold rises — losses above \$1M are more probable than losses above \$10M. The curve does not predict when a loss will occur; it quantifies how much financial exposure sits in the tail of the distribution. The gap between the VaR 95 and VaR 99 thresholds — visible as a flat stretch near the bottom of the curve — measures the additional exposure a firm accepts by planning only to the 95th percentile.
+### Frequency
 
-:::
+The 2024 DBIR found ransomware in 23.0% of confirmed breaches (32.0% including pure extortion), from 10,626 confirmed breaches, and reported it as a top threat in 92.0% of industries. These are shares of breaches. They carry no count of firms exposed, so they cannot be converted into an annual event rate for one firm. The rate λ therefore requires judgment. The central estimate is `r p$lambda` events per year, roughly one every three to four years, with a 90% interval of 0.10 to 0.60.
+
+That interval is expressed as a Gamma prior with shape `r p$alpha` and rate `r p$beta`. A two-parameter distribution cannot match all three elicited values exactly: the fitted median is `r round(qgamma(0.5, p$alpha, p$beta), 2)`, the mean `r round(p$alpha / p$beta, 2)` and the 90% interval `r sprintf("%.2f", qgamma(0.05, p$alpha, p$beta))` to `r sprintf("%.2f", qgamma(0.95, p$alpha, p$beta))`.
+
+### Severity
+
+IBM publishes averages, not percentiles. It reports a mean breach cost of `r fmt_m(p$fs_mean, 2)` for the financial industry in 2024, the second highest of any industry, and `r fmt_m(4910000, 2)` for ransomware attacks across industries. The model uses the financial industry figure, because it is sector-specific.
+
+IBM's global average of `r fmt_m(4880000, 2)` breaks into detection and escalation (`r fmt_m(1630000, 2)`), notification (`r fmt_m(430000, 2)`), lost business (`r fmt_m(1470000, 2)`) and post-breach response (`r fmt_m(1350000, 2)`). The first two, `r pct(p$share)` of the total, are primary loss. Applying this global split to the financial industry is an assumption. It gives target means of `r fmt_m(p$share * p$fs_mean, 2)` primary and `r fmt_m((1 - p$share) * p$fs_mean, 2)` secondary.
+
+The spread of each log-normal comes from an assumed ratio of the 90th percentile to the median: 2.5 for primary loss and 3.5 for secondary loss. This fixes σ. The location parameter μ is then solved so that the mean equals its target:
+
+$$\sigma = \frac{\ln(P_{90}/P_{50})}{z_{90}}, \qquad \mu = \ln(\text{target mean}) - \frac{\sigma^2}{2}$$
+
+where $z_{90} \approx 1.282$. The implied medians are `r fmt_m(exp(base_sev$mu_p), 2)` primary and `r fmt_m(exp(base_sev$mu_s), 2)` secondary, well below the means, as expected for a right-skewed distribution. The two losses from one event are correlated (ρ = `r p$rho`), since a larger outage tends to bring larger lost business and legal exposure.
 
 ```{r}
-#| label: fig-exceedance
-#| fig-cap: "Exceedance probability curve — the probability that annual loss exceeds a given dollar threshold (λ = 0.30, n = 100,000 trials, loss-event years only). The curve declines steeply below $5M, reflecting the concentration of moderate-cost events, then flattens into a long tail. At the VaR 95 threshold, there is a 5.0% probability of annual loss exceeding that figure; at VaR 99, a 1.0% probability. The gap between the two thresholds measures the tail risk premium — the additional exposure a firm accepts by planning only to the 95th percentile."
+#| label: tbl-parameters
+#| tbl-cap: "Model parameters, read directly from data/parameters.csv."
 
-exceedance_df <- tibble::tibble(loss = ale_base[ale_base > 0] / 1e6) |>
-  dplyr::arrange(loss) |>
-  dplyr::mutate(exceed_prob = 1 - (dplyr::row_number() / dplyr::n()))
-
-p_exceed <- ggplot(exceedance_df,
-                   aes(x = loss, y = exceed_prob)) +
-  geom_line(color = brand_accent, linewidth = 0.7) +
-  geom_vline(xintercept = var_95, color = brand_highlight,
-             linewidth = 0.8, linetype = "dashed") +
-  geom_vline(xintercept = var_99, color = brand_primary,
-             linewidth = 0.8, linetype = "dashed") +
-  geom_hline(yintercept = 0.05, color = brand_highlight,
-             linewidth = 0.4, linetype = "dotted") +
-  geom_hline(yintercept = 0.01, color = brand_primary,
-             linewidth = 0.4, linetype = "dotted") +
-  annotate("text", x = var_95 + 0.3, y = 0.20,
-           label = paste0("VaR 95\n$", round(var_95, 1), "M"),
-           hjust = 0, size = 3.2, color = brand_highlight) +
-  annotate("text", x = var_99 + 0.3, y = 0.12,
-           label = paste0("VaR 99\n$", round(var_99, 1), "M"),
-           hjust = 0, size = 3.2, color = brand_primary) +
-  scale_x_continuous(
-    labels = scales::dollar_format(suffix = "M", scale = 1),
-    limits = c(0, 30)
-  ) +
-  scale_y_continuous(
-    labels = scales::percent_format(accuracy = 1),
-    limits = c(0, 1)
-  ) +
-  labs(
-    x = "Annual loss threshold ($M)",
-    y = "P(Annual loss exceeds threshold)"
-  ) +
-  theme_brand()
-
-ggplotly(p_exceed, tooltip = c("x", "y"))
+p$raw |>
+  select(parameter_name, symbol, value_display, basis, basis_type, source_short) |>
+  house_table(col.names = c("Parameter", "Symbol", "Value", "Basis", "Type", "Source")) |>
+  column_spec(1, width = "18%") |>
+  column_spec(4, width = "40%")
 ```
 
-### Value at Risk (VaR) summary table
+### Scope and limits {#sec-limits}
+
+IBM studied 604 organizations of various sizes that had suffered breaches of 2,100 to 113,000 records. Its figures are means, conditional on a breach having occurred, and they cover data breaches generally. They do not isolate ransomware at small fintech firms. Applying them unscaled (`SIZE_SCALAR` = `r p$size`) is an assumption that may well overstate or understate loss for a given firm; a firm should set the scalar from its own revenue, customer base and recovery costs. The model excludes ransom payments, treats years as independent, and uses a log-normal tail, which may be too light for regulatory and litigation losses. An extreme value fit would need loss data that these sources do not provide.
+
+## The Loss Model {#sec-model}
+
+### Frequency and severity
+
+Each simulated year draws a count of loss events from a Poisson distribution. Every event then draws a primary and a secondary loss from the two log-normal distributions, linked through a Gaussian copula with correlation ρ. Annual loss is the sum across events, and zero when no event occurs.
+
+### Two-dimensional Monte Carlo
+
+The outer loop draws `r comma(p$n_sets)` parameter sets: λ from its posterior, and each σ from a log-normal prior centred on the calibrated value (coefficient of variation `r p$sigma_cv`). The inner loop simulates `r comma(p$n_inner)` years for each set. Pooling all `r comma(p$n_sets * p$n_inner)` years gives the posterior-predictive distribution, used for every headline figure. The spread of results *between* parameter sets gives the credible intervals. Mean loss per event stays fixed at the IBM target when σ changes, so σ moves the shape of the tail and not the average. The simulation code appears at the top of this document under "Display code".
+
+### Why Bayesian {#sec-bayes}
+
+Two kinds of uncertainty sit inside a loss forecast. The first is loss variability: even with a known event rate and severity, one year differs from the next. A single loss curve describes that. The second is parameter uncertainty: nobody knows the rate or the spread for this firm. A single curve built on point values hides it and presents a judgment as a measurement.
+
+The Bayesian treatment states the judgment as a prior distribution and lets evidence revise it. For event frequency the arithmetic is exact. A Gamma(α, β) prior, combined with k events observed over T years, gives a Gamma(α + k, β + T) posterior. Five quiet years pull the estimated rate down. One event in five years also lowers it slightly, because 0.2 events a year is below the prior mean of `r round(p$alpha / p$beta, 2)`. @sec-posterior shows both cases.
+
+This is why a credible interval is more honest to a board than a point VaR. The statement "VaR 99 is `r fmt_m(var_99)`" sounds settled. The statement "VaR 99 is `r fmt_m(var_99)`, with an 80% interval of `r fmt_m(ci("var99", 0.8)[1])` to `r fmt_m(ci("var99", 0.8)[2])`" shows how much rests on assumptions, and what better data would narrow. The base case contains no firm data (k = `r p$obs_k`, T = `r p$obs_t`), so its posterior equals its prior. The method supplies the route for learning; a firm supplies the history.
+
+## Results {#sec-results}
+
+### Annual loss distribution
+
+@fig-ale-histogram shows total annual loss in the years that had at least one event. @fig-bands splits average loss into its two components across all years.
+
+::: {#fig-ale-histogram}
+```{r}
+#| label: histogram-plot
+
+x_max <- ceiling(quantile(pp$total, 0.995, names = FALSE) / 1e6)
+event_years <- pp$total[pp$total > 0] / 1e6
+bin_width <- 0.5
+hist_df <- tibble(
+  loss = seq_len(ceiling(x_max / bin_width)) * bin_width - bin_width / 2
+) |>
+  mutate(share = tabulate(ceiling(event_years / bin_width), nbins = n()) /
+           length(event_years))
+
+var_lines <- function(y95, y99) {
+  list(
+    geom_vline(xintercept = var_95 / 1e6, color = brand_highlight,
+               linewidth = 0.8, linetype = "dashed"),
+    geom_vline(xintercept = var_99 / 1e6, color = brand_primary,
+               linewidth = 0.8, linetype = "dashed"),
+    annotate("text", x = var_95 / 1e6 + 0.075 * x_max, y = y95, size = 3.2,
+             label = paste("VaR 95", fmt_d(var_95)), color = brand_highlight),
+    annotate("text", x = var_99 / 1e6 + 0.075 * x_max, y = y99, size = 3.2,
+             label = paste("VaR 99", fmt_d(var_99)), color = brand_primary)
+  )
+}
+
+p_hist <- ggplot(hist_df, aes(loss, share)) +
+  geom_col(width = bin_width, fill = brand_accent, color = "white", linewidth = 0.15) +
+  var_lines(max(hist_df$share), max(hist_df$share) * 0.85) +
+  coord_cartesian(xlim = c(0, x_max)) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  scale_y_continuous(labels = label_percent(accuracy = 1)) +
+  labs(x = "Total annual loss ($M)", y = "Share of loss-event years")
+
+ggplotly(p_hist)
+```
+
+Total annual loss in the `r pct(1 - p_zero)` of simulated years with at least one event. The dashed VaR lines are measured over all years, including the `r pct(p_zero)` with no loss, so they match @tbl-var-summary. The axis stops at the 99.5th percentile.
+:::
+
+::: {#fig-bands}
+```{r}
+#| label: bands-plot
+#| fig-height: 5
+
+band_levels <- c("0 to 75th", "75th to 95th", "95th to 99th", "Above 99th")
+trial_band <- cut(pp$total, c(-Inf, quantile(pp$total, c(0.75, 0.95, 0.99)), Inf),
+            labels = band_levels)
+band_n <- tabulate(trial_band, nbins = 4)
+bands_df <- tibble(
+  band = factor(band_levels, band_levels),
+  `Primary loss`   = rowsum(pp$primary, trial_band)[, 1] / band_n,
+  `Secondary loss` = rowsum(pp$secondary, trial_band)[, 1] / band_n
+) |>
+  pivot_longer(-band, names_to = "component", values_to = "loss")
+
+ggplot(bands_df, aes(band, loss / 1e6, fill = component)) +
+  geom_col() +
+  scale_fill_manual(values = c("Primary loss" = brand_accent,
+                               "Secondary loss" = brand_highlight), name = NULL) +
+  scale_y_continuous(labels = label_dollar(suffix = "M")) +
+  labs(x = "Percentile band of total annual loss", y = "Average loss in band")
+```
+
+Average primary and secondary loss within each percentile band of total annual loss, from the same simulated years. The lowest band is mostly years with no event.
+:::
+
+### Exceedance probability
+
+An exceedance curve gives, for each dollar amount, the probability that annual loss is larger.
+
+::: {#fig-exceedance}
+```{r}
+#| label: exceedance-plot
+
+x_grid <- sort(c(seq(0, quantile(pp$total, 0.999, names = FALSE), length.out = 600),
+                 var_95, var_99))
+exceed_df <- tibble(loss = x_grid / 1e6,
+                    prob = 1 - findInterval(x_grid, pp_sorted) / length(pp_sorted))
+
+p_exceed <- ggplot(exceed_df, aes(loss, prob)) +
+  geom_line(color = brand_accent, linewidth = 0.7) +
+  geom_hline(yintercept = 0.05, color = brand_highlight, linewidth = 0.4, linetype = "dotted") +
+  geom_hline(yintercept = 0.01, color = brand_primary, linewidth = 0.4, linetype = "dotted") +
+  geom_hline(yintercept = 1 - p_zero, color = "#6E6E73", linewidth = 0.4, linetype = "dotted") +
+  annotate("text", x = x_max * 0.13, y = (1 - p_zero) * 1.4, size = 3.2,
+           color = "#6E6E73", label = paste("P(any loss) =", pct(1 - p_zero))) +
+  var_lines(0.6, 0.15) +
+  coord_cartesian(xlim = c(0, x_max)) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  scale_y_log10(limits = c(1e-4, 1), breaks = c(1e-4, 1e-3, 0.01, 0.05, 0.1, 1),
+                labels = c("0.01%", "0.1%", "1%", "5%", "10%", "100%")) +
+  labs(x = "Annual loss threshold ($M)", y = "P(loss exceeds threshold), log scale")
+
+ggplotly(p_exceed, tooltip = c("x", "y")) |>
+  layout(margin = list(l = 90))
+```
+
+Probability that annual loss exceeds each threshold, over all simulated years. The curve crosses 5.0% at VaR 95 and 1.0% at VaR 99. The distance between those two points, `r fmt_m(var_99 - var_95)`, is the extra exposure a firm accepts by planning only to the 95th percentile.
+:::
+
+### Value-at-Risk summary
 
 ```{r}
 #| label: tbl-var-summary
-#| echo: true
+#| tbl-cap: "Posterior-predictive annual loss. Credible intervals apply to total loss."
 
-var_display <- tibble::tibble(
-  Metric = c(
-    "Mean ALE",
-    "Median ALE (P50)",
-    "75th Percentile",
-    "95th Percentile — VaR 95",
-    "99th Percentile — VaR 99"
-  ),
-  `Total ALE` = c(
-    mean(ale_base),
-    quantile(ale_base, 0.50),
-    quantile(ale_base, 0.75),
-    quantile(ale_base, 0.95),
-    quantile(ale_base, 0.99)
-  ),
-  `Primary Loss` = c(
-    mean(decomp_base$primary),
-    quantile(decomp_base$primary, 0.50),
-    quantile(decomp_base$primary, 0.75),
-    quantile(decomp_base$primary, 0.95),
-    quantile(decomp_base$primary, 0.99)
-  ),
-  `Secondary Loss` = c(
-    mean(decomp_base$secondary),
-    quantile(decomp_base$secondary, 0.50),
-    quantile(decomp_base$secondary, 0.75),
-    quantile(decomp_base$secondary, 0.95),
-    quantile(decomp_base$secondary, 0.99)
-  )
+stat_ids <- c("mean", "p50", "p75", "var95", "var99")
+tibble(
+  Metric = c("Mean ALE", "Median ALE (50th percentile)", "75th percentile",
+             "95th percentile (VaR 95)", "99th percentile (VaR 99)"),
+  Total = fmt_d(stats_total[stat_ids]),
+  `80% CI` = map_chr(stat_ids, \(s) rng(ci(s, 0.8))),
+  `95% CI` = map_chr(stat_ids, \(s) rng(ci(s, 0.95))),
+  Primary = fmt_d(stats_primary[stat_ids]),
+  Secondary = fmt_d(stats_secondary[stat_ids])
 ) |>
-  dplyr::mutate(dplyr::across(where(is.numeric),
-                \(x) scales::dollar(x, scale = 1e-6,
-                                    suffix = "M", accuracy = 0.1)))
-
-kable(
-  var_display,
-  format    = "html",
-  caption   = "Table 3: ALE Distribution Summary — Base Case (λ = 0.30)",
-  col.names = c("Metric", "Total ALE", "Primary Loss", "Secondary Loss")
-) |>
-  kable_styling(
-    bootstrap_options = c("striped", "hover", "condensed"),
-    full_width        = TRUE,
-    position          = "left",
-    font_size         = 13
-  ) |>
-  column_spec(1, bold = TRUE, width = "35%") |>
-  row_spec(c(4, 5), bold = TRUE, background = "#F5F5F5")
+  house_table() |>
+  row_spec(4:5, bold = TRUE, background = "#F5F5F5")
 ```
 
-### Sensitivity to frequency assumption
+Simulation noise is small beside parameter uncertainty: the bootstrap 95% interval (200 resamples of whole parameter sets) is `r fmt_m(mc_ci_95[1])` to `r fmt_m(mc_ci_95[2])` for VaR 95 and `r fmt_m(mc_ci_99[1])` to `r fmt_m(mc_ci_99[2])` for VaR 99.
+
+Secondary loss is `r pct(stats_secondary["mean"] / stats_total["mean"])` of mean ALE and exceeds primary loss at the 95th and 99th percentiles. It does not do so everywhere: at the 75th percentile primary loss is `r fmt_m(stats_primary["p75"], 2)` and secondary `r fmt_m(stats_secondary["p75"], 2)`. Percentiles are not additive, so the two component columns need not sum to the total except at the mean.
+
+### Uncertainty around the loss curve
+
+::: {#fig-fan}
+```{r}
+#| label: fan-plot
+#| fig-height: 5
+
+keep <- grid <= x_max * 1e6
+prob_sets <- pp$exceed[, keep] / p$n_inner
+bands <- apply(prob_sets, 2, quantile, c(0.025, 0.1, 0.9, 0.975))
+fan_df <- tibble(loss = grid[keep] / 1e6,
+                 lo95 = bands[1, ], lo80 = bands[2, ],
+                 hi80 = bands[3, ], hi95 = bands[4, ],
+                 pooled = colMeans(prob_sets)) |>
+  mutate(across(-loss, \(v) pmax(v, 1e-4)))
+
+ggplot(fan_df, aes(loss)) +
+  geom_ribbon(aes(ymin = lo95, ymax = hi95), fill = brand_accent, alpha = 0.18) +
+  geom_ribbon(aes(ymin = lo80, ymax = hi80), fill = brand_accent, alpha = 0.3) +
+  geom_line(aes(y = pooled), color = brand_primary, linewidth = 0.8) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  scale_y_log10(breaks = c(1e-4, 1e-3, 0.01, 0.1, 1),
+                labels = c("0.01%", "0.1%", "1%", "10%", "100%")) +
+  labs(x = "Annual loss threshold ($M)", y = "P(loss exceeds threshold), log scale")
+```
+
+Exceedance curve with parameter uncertainty. The line is the posterior-predictive curve; the darker and lighter bands hold 80% and 95% of the curves from individual parameter sets.
+:::
+
+### Learning from a firm's own history {#sec-posterior}
+
+The worked example updates the prior with two hypothetical five-year records.
 
 ```{r}
-#| label: fig-sensitivity
-#| fig-cap: "Sensitivity of the ALE distribution to the Poisson frequency parameter λ (n = 100,000 trials per scenario, loss-event years only). Moving from λ = 0.10 to λ = 0.50 shifts both the central mass and the tail of the distribution substantially — the VaR 95 roughly triples across that range. This sensitivity underscores that frequency is not a cosmetic input: an organization with a strong security posture and λ closer to 0.10 faces a materially different risk profile than one with known control gaps at λ = 0.50."
+#| label: posterior-scenarios
 
-sens_nonzero <- sensitivity_df |>
-  dplyr::filter(ale > 0) |>
-  dplyr::mutate(ale_m = ale / 1e6)
+summarise_scenario <- function(run, alpha, beta) {
+  lambda_q <- qgamma(c(0.05, 0.95), alpha, beta)
+  tibble(
+    lambda_mean = alpha / beta,
+    lambda_90 = paste(formatC(lambda_q, format = "f", digits = 2), collapse = " to "),
+    mean = mean(run$total),
+    var95 = quantile(run$total, 0.95, names = FALSE),
+    var99 = quantile(run$total, 0.99, names = FALSE),
+    ci99 = list(quantile(run$per_set[, "var99"], c(0.1, 0.9), names = FALSE))
+  )
+}
+curve_of <- function(run) colSums(run$exceed) / (nrow(run$exceed) * p$n_inner)
 
-p_sens <- ggplot(sens_nonzero, aes(x = ale_m, color = lambda, fill = lambda)) +
-  geom_density(alpha = 0.15, linewidth = 0.7) +
-  scale_color_manual(
-    values = c(
-      "λ = 0.10 (mature controls)"     = brand_accent,
-      "λ = 0.30 (base case)"           = brand_secondary,
-      "λ = 0.50 (elevated exposure)"   = brand_highlight
-    ),
-    name = NULL
-  ) +
-  scale_fill_manual(
-    values = c(
-      "λ = 0.10 (mature controls)"     = brand_accent,
-      "λ = 0.30 (base case)"           = brand_secondary,
-      "λ = 0.50 (elevated exposure)"   = brand_highlight
-    ),
-    name = NULL
-  ) +
-  scale_x_continuous(
-    labels = scales::dollar_format(suffix = "M", scale = 1),
-    limits = c(0, 40)
-  ) +
-  scale_y_continuous(labels = scales::number_format(accuracy = 0.01)) +
-  labs(
-    x = "Annual loss ($M)",
-    y = "Density"
-  ) +
-  theme_brand()
-
-ggplotly(p_sens, tooltip = c("x", "y", "colour")) |>
-  layout(legend = list(orientation = "h", y = -0.15))
+history <- list(
+  "Base case (no history)" = c(k = p$obs_k, t = p$obs_t),
+  "No events in 5 years"   = c(k = 0, t = 5),
+  "One event in 5 years"   = c(k = 1, t = 5)
+)
+history_runs <- imap(history, \(h, name) {
+  run <- if (name == "Base case (no history)") pp else
+    run_predictive(k = h[["k"]], years = h[["t"]])
+  list(row = summarise_scenario(run, p$alpha + h[["k"]], p$beta + h[["t"]]),
+       curve = curve_of(run))
+})
 ```
 
-## Insights & Conclusion
+```{r}
+#| label: tbl-posterior
+#| tbl-cap: "How a firm's incident history moves the frequency estimate and the loss figures."
 
-Five findings from the simulation stand out as decision-relevant for a fintech board. They are not the most obvious outputs of the model — they are the ones that change what a board should do.
+scenario_table <- function(runs, first) {
+  map(runs, "row") |>
+    list_rbind(names_to = "scenario") |>
+    transmute(scenario, round(lambda_mean, 2), lambda_90, fmt_d(mean), fmt_d(var95),
+              fmt_d(var99), map_chr(ci99, rng)) |>
+    house_table(col.names = c(first, "Mean λ", "90% interval for λ", "Mean ALE",
+                              "VaR 95", "VaR 99", "VaR 99 80% CI"))
+}
+scenario_table(history_runs, "History")
+```
 
-**Secondary loss is the dominant risk driver, not primary loss.** Across every percentile in Table 3, secondary loss exceeds primary loss — and the gap widens as the percentile rises. At the mean, secondary loss accounts for roughly 57% of total ALE. At the 99th percentile, the proportion is higher still, because the regulatory and litigation tail is heavier than the operational response tail. This is the figure that should drive the board's risk mitigation prioritization. Investing in faster breach detection and containment — which reduces primary loss — is necessary but not sufficient. The larger exposure sits in the regulatory and legal aftermath, which means legal preparedness, regulatory relationship management, and breach notification protocols are at least as important as technical controls.
+::: {#fig-posterior}
+```{r}
+#| label: posterior-plot
+#| fig-height: 5
 
-**The difference between VaR 95 and VaR 99 is not a rounding error.** The gap between the 95th and 99th percentile ALE figures — approximately \$13.7M in this simulation — represents the additional loss absorbed in the worst 1.0% of years relative to the worst 5.0% of years. For a small- to mid-market fintech firm with limited capital reserves, this tail premium is the number that belongs in the board's capital adequacy discussion, not the mean ALE. The mean is useful for budgeting insurance and control investment; the 99th percentile is the number relevant to solvency planning.
+curves <- map(history_runs, \(r) tibble(loss = grid / 1e6, prob = r$curve)) |>
+  list_rbind(names_to = "scenario") |>
+  mutate(scenario = factor(scenario, names(history))) |>
+  filter(loss <= x_max, prob >= 1e-4)
 
-**Frequency is not a background assumption — it is a management decision.** The sensitivity analysis in Figure 3 makes this concrete. The difference between λ = 0.10 and λ = 0.50 is not a difference in how bad the threat environment is — it is a difference in how effective the firm's controls are. A firm that invests in endpoint detection, network segmentation, and tested backup recovery is modeling a λ closer to 0.10. A firm with known gaps in those areas is closer to λ = 0.50. The ALE distribution shifts materially between those two values. Security investment, framed this way, is not a cost center — it is a direct reduction in the expected value of the loss distribution, measurable in dollars.
+ggplot(curves, aes(loss, prob, color = scenario)) +
+  geom_line(linewidth = 0.8) +
+  scale_color_manual(values = c(brand_primary, "#2E7D6B", brand_highlight), name = NULL) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  scale_y_log10(breaks = c(1e-4, 1e-3, 0.01, 0.1, 1),
+                labels = c("0.01%", "0.1%", "1%", "10%", "100%")) +
+  labs(x = "Annual loss threshold ($M)", y = "P(loss exceeds threshold), log scale")
+```
 
-**The median ALE of \$0.0M is not reassuring; it is a structural warning.** Table 3 shows a median annual loss of zero, which follows directly from the Poisson frequency model: at λ = 0.30, approximately 74.1% of simulated years produce no ransomware event at all. A board that anchors on the median as its planning figure has miscalibrated its risk posture in a specific and dangerous way. This is a well-documented failure mode in low-frequency, high-severity risk management — years pass without incident, controls atrophy, budgets compress, and the organization interprets silence as safety. The correct planning figures for capital allocation, insurance sizing, and control investment are the mean (\$2.7M) and the tail percentiles. The median is not zero because the risk is small; it is zero because ransomware is a rare but severe event. That distinction is the entire point of this model.
+The loss curve before and after updating on a five-year record.
+:::
 
-**The ratio of VaR 99 to mean ALE is the leverage ratio of this risk; and it is extreme.** At \$28.6M VaR 99 against a \$2.7M mean ALE, the tail-to-mean ratio is approximately 10.6×. In financial risk terms this is extraordinary tail leverage. A well-diversified investment-grade credit portfolio typically carries a VaR 99 to expected loss ratio of 3–5×; a concentrated single-name exposure might reach 7–8×. Cyber risk at 10.6× sits outside the range most operational risk frameworks are designed to handle. The practical implication is direct: conventional operational risk reserve methodologies — which size capital as a multiple of expected loss — will systematically undercapitalize against cyber tail events. Boards that govern fintech firms need to recognize that the insurance and capital structures appropriate for market or credit risk require material adjustment before they are fit for purpose against a distribution with this tail profile.
+How confident the prior is affects the width of the interval far more than the central estimate. @tbl-prior compares the base prior with a vaguer one and a more confident one, all with the same mean rate.
 
-### Conclusion
+```{r}
+#| label: tbl-prior
+#| tbl-cap: "Sensitivity of VaR to the strength of the frequency prior, with no firm history."
 
-The model presented here is deliberately constrained. It uses two public data sources, two distributional assumptions, and a simulation engine that fits in a single code chunk. That constraint is a feature. A more complex model would require proprietary data, longer calibration cycles, and a level of statistical sophistication that distances the output from the people who need to act on it. The goal is not to produce the most precise possible loss estimate — it is to produce a defensible, auditable, reproducible loss distribution that a board can interrogate, challenge, and update as conditions change.
+priors <- list(
+  "Vague (shape 1)"             = c(a = 1, b = 1 * p$beta / p$alpha),
+  "Base (elicited)"             = c(a = p$alpha, b = p$beta),
+  "Informative (4x the weight)" = c(a = 4 * p$alpha, b = 4 * p$beta)
+)
+prior_runs <- imap(priors, \(q, name) {
+  run <- if (name == "Base (elicited)") pp else run_predictive(q[["a"]], q[["b"]])
+  list(row = summarise_scenario(run, q[["a"]] + p$obs_k, q[["b"]] + p$obs_t))
+})
+scenario_table(prior_runs, "Prior")
+```
 
-The VaR framing achieves something qualitative risk labels cannot: it puts cybersecurity risk in the same unit of account as credit risk, market risk, and operational risk. A fintech board that already discusses its loan book in terms of expected loss and unexpected loss at the 99th percentile now has a framework for applying the same discipline to ransomware exposure. The numbers will change as the threat environment evolves and as the firm's control posture matures. The structure — frequency times magnitude, decomposed and simulated — does not.
+### Sensitivity to frequency {#sec-frequency}
 
-## References
+The next three sections change one input at a time, holding the others at their point values (λ = `r p$lambda`). Their base rows therefore differ slightly from @tbl-var-summary, which averages over parameter uncertainty.
 
-The following sources provided the empirical inputs for all frequency and severity parameters in this model. Citations identify the specific edition used; readers verifying model inputs should confirm they are consulting the same edition, as both reports are updated annually.
+```{r}
+#| label: lambda-runs
 
-**\[1\]** Verizon Business. *2024 Data Breach Investigations Report*. Verizon Communications Inc., 2024. Accessed May 2026. Full report: <https://www.verizon.com/business/resources/reports/dbir/> Executive summary: <https://www.verizon.com/business/resources/reports/2024-dbir-executive-summary.pdf> *Used for:* ransomware incident frequency across industries; financial and insurance sector system intrusion pattern prevalence; base-rate calibration of the Poisson λ parameter.
+lambdas <- c(0.10, 0.30, 0.50)
+lambda_names <- c("λ = 0.10", "λ = 0.30", "λ = 0.50")
+lambda_runs <- map(set_names(lambdas, lambda_names), \(l) run_point(lambda = l)$total)
+lambda_stats <- map(lambda_runs, loss_stats)
+```
 
-**\[2\]** IBM Security and Ponemon Institute. *Cost of a Data Breach Report 2024*. IBM Corporation, 2024. Accessed May 2026. <https://www.ibm.com/reports/data-breach> *Used for:* average ransomware breach cost (\$4.91M global); financial services industry average breach cost (\$6.08M); primary/secondary loss decomposition ratios; 50th-percentile severity anchors for log-normal parameterization.
+::: {#fig-sensitivity}
+```{r}
+#| label: sensitivity-plot
 
-**\[3\]** FAIR Institute. *Factor Analysis of Information Risk (FAIR) Standard v3.0*. FAIR Institute, January 2025. Accessed May 2026. <https://www.fairinstitute.org/> *Used for:* conceptual framework governing the LEF × LM risk decomposition; FAIR taxonomy definitions (TEF, Vulnerability, LEF, PLM, SLM, ALE); Monte Carlo simulation as the prescribed aggregation method.
+sens_grid <- seq(0, x_max * 1e6, length.out = 500)
+sens_df <- map(lambda_runs, \(x) tibble(loss = sens_grid / 1e6,
+                                        prob = exceedance(x, sens_grid))) |>
+  list_rbind(names_to = "lambda") |>
+  filter(prob >= 1e-4)
 
-------------------------------------------------------------------------
+p_sens <- ggplot(sens_df, aes(loss, prob, color = lambda)) +
+  geom_line(linewidth = 0.7) +
+  scale_color_manual(values = set_names(c(brand_accent, "#6E6E73", brand_highlight),
+                                        lambda_names), name = NULL) +
+  coord_cartesian(xlim = c(0, x_max)) +
+  scale_x_continuous(labels = label_dollar(suffix = "M")) +
+  scale_y_log10(breaks = c(1e-4, 1e-3, 0.01, 0.1, 1),
+                labels = c("0.01%", "0.1%", "1%", "10%", "100%")) +
+  labs(x = "Annual loss threshold ($M)", y = "P(loss exceeds threshold), log scale")
 
-## Session Information
+ggplotly(p_sens, tooltip = c("x", "y", "colour")) |>
+  layout(legend = list(orientation = "h", y = -0.2), margin = list(l = 90))
+```
+
+Exceedance curves for three event rates. Moving λ from 0.10 to 0.50 raises VaR 95 from `r fmt_m(lambda_stats[[1]]["var95"])` to `r fmt_m(lambda_stats[[3]]["var95"])` and VaR 99 from `r fmt_m(lambda_stats[[1]]["var99"])` to `r fmt_m(lambda_stats[[3]]["var99"])`.
+:::
+
+```{r}
+#| label: tbl-lambda
+#| tbl-cap: "Loss statistics by event rate."
+
+tibble(
+  Rate = lambda_names,
+  Mean = map_chr(lambda_stats, \(s) fmt_d(s[["mean"]], 2)),
+  `VaR 95` = map_chr(lambda_stats, \(s) fmt_d(s[["var95"]])),
+  `VaR 99` = map_chr(lambda_stats, \(s) fmt_d(s[["var99"]])),
+  `VaR 99 / mean` = map_chr(lambda_stats, \(s) paste0(round(s[["var99"]] / s[["mean"]], 1), "x"))
+) |>
+  house_table()
+```
+
+The ratio of VaR 99 to mean falls as events become more frequent. A high ratio is a property of rare events: when most years cost nothing, the mean is small compared with a bad year. It is not by itself evidence that cyber risk differs in kind from other rare risks, and a firm with better controls would show a *higher* ratio while carrying less risk.
+
+### Sensitivity to severity spread {#sec-sigma}
+
+Both σ values are scaled together. The comparison depends on what stays fixed, so @tbl-sigma shows two versions.
+
+```{r}
+#| label: tbl-sigma
+#| tbl-cap: "Effect of scaling both severity sigmas, holding either the mean or the median loss per event fixed."
+
+multipliers <- c(0.8, 1.0, 1.2, 1.5)
+scaled <- function(m, hold) {
+  sp <- base_sev$sigma_p * m
+  ss <- base_sev$sigma_s * m
+  if (hold == "mean") return(severity(p, sigma_p = sp, sigma_s = ss))
+  modifyList(base_sev, list(sigma_p = sp, sigma_s = ss))
+}
+sigma_stats <- map(set_names(c("mean", "median")), \(hold)
+  map(multipliers, \(m) loss_stats(run_point(sev = scaled(m, hold))$total)))
+
+sigma_cols <- map(sigma_stats, \(s) tibble(
+  mean = map_chr(s, \(x) fmt_d(x[["mean"]])),
+  var95 = map_chr(s, \(x) fmt_d(x[["var95"]])),
+  var99 = map_chr(s, \(x) fmt_d(x[["var99"]]))
+))
+
+bind_cols(tibble(m = paste0(multipliers, "x")), sigma_cols$mean,
+          sigma_cols$median, .name_repair = "minimal") |>
+  house_table(col.names = c("σ multiplier", rep(c("Mean", "VaR 95", "VaR 99"), 2))) |>
+  add_header_above(c(" " = 1, "Mean per event held (calibrated)" = 3, "Median per event held" = 3))
+```
+
+```{r}
+#| label: sigma-ranges
+#| include: false
+
+span <- function(s) diff(range(map_dbl(s, "var99")))
+sigma_span <- span(sigma_stats$mean)
+sigma_span_median <- span(sigma_stats$median)
+lambda_span <- span(lambda_stats)
+```
+
+With the mean held at the IBM figure, raising σ moves loss out of typical events and into extreme ones. VaR 99 rises while VaR 95 changes little. Across these ranges, σ moves VaR 99 by `r fmt_m(sigma_span)` and λ moves it by `r fmt_m(lambda_span)`. If the median is held fixed instead, a larger σ also raises the average cost of an event, and the σ range becomes `r fmt_m(sigma_span_median)`. Which input matters more depends on whether the severity evidence is read as an average or as a typical case. IBM publishes averages.
+
+### Sensitivity to loss dependence {#sec-rho}
+
+```{r}
+#| label: tbl-rho
+#| tbl-cap: "Effect of the correlation between primary and secondary loss within an event."
+
+rhos <- c(0, 0.5, 1)
+rho_stats <- map(rhos, \(r) loss_stats(run_point(rho = r)$total))
+tibble(
+  rho = rhos,
+  mean = map_chr(rho_stats, \(s) fmt_d(s[["mean"]], 2)),
+  var95 = map_chr(rho_stats, \(s) fmt_d(s[["var95"]])),
+  var99 = map_chr(rho_stats, \(s) fmt_d(s[["var99"]])),
+  change = map_chr(rho_stats, \(s) pct(s[["var99"]] / rho_stats[[1]][["var99"]] - 1))
+) |>
+  house_table(col.names = c("ρ", "Mean ALE", "VaR 95", "VaR 99", "VaR 99 vs ρ = 0"))
+```
+
+Treating the two losses as independent understates the tail, while leaving the mean unchanged.
+
+## Insights & Conclusion {#sec-insights}
+
+**A median annual loss of zero is a warning.** In `r pct(p_zero)` of simulated years nothing happens, so the median is `r fmt_m(stats_total["p50"])`. A board that plans on the typical year will budget nothing for an exposure that averages `r fmt_m(stats_total["mean"])` a year and exceeds `r fmt_m(var_99)` in 1 year out of 100. Quiet years are the expected pattern for a rare, severe event, and they say little about whether controls work. Even five years without an incident lowers VaR 99 only to `r fmt_m(history_runs[["No events in 5 years"]]$row$var99)`. The mean suits budgeting. The tail percentiles belong in capital and insurance discussions, set against the firm's own capital and liquidity: this model does not know either, so it cannot say whether a loss of that size would threaten solvency.
+
+**The far tail rests on the least observed assumption.** The average cost per event is anchored to published data, but the spread around it is not: IBM publishes no percentiles. Scaling σ from 0.8 to 1.5 times its assumed value takes VaR 99 from `r fmt_m(sigma_stats$mean[[1]][["var99"]])` to `r fmt_m(sigma_stats$mean[[4]][["var99"]])`, while VaR 95 barely responds. A firm sizing an insurance limit near the 99th percentile is relying on a judgment about σ. That judgment should be visible wherever the figure is quoted. Internal incident costs, near misses and broker loss data are the evidence most likely to sharpen it, and a firm that collects them can replace the assumed ratio with a fitted one.
+
+**Frequency is where management has a lever.** Cutting λ from 0.30 to 0.10, if controls can achieve it, lowers expected annual loss by `r fmt_m(lambda_stats[[2]][["mean"]] - lambda_stats[[1]][["mean"]])` and VaR 99 by `r fmt_m(lambda_stats[[2]][["var99"]] - lambda_stats[[1]][["var99"]])`. The first figure is a ceiling for what that improvement is worth per year on an expected-value basis; a risk-averse firm might pay more for the tail reduction. The model does not show which controls move λ, or by how much. That mapping is the next piece of evidence a control investment case needs: an estimate, with its own uncertainty, of how far tested backups, endpoint detection or network segmentation reduce the event rate.
+
+### Conclusion {.unnumbered}
+
+This model turns a traffic-light label into a range a board can question. Its central figures, VaR 95 of `r fmt_m(var_95)` and VaR 99 of `r fmt_m(var_99)`, should be quoted with their intervals and their assumptions. Average severity rests on published data, although from a broader and probably different population than a small fintech. Frequency, spread, dependence and firm-size scaling rest on judgment. That is a normal position for a rare risk, provided it is stated. The intervals reported here cover uncertainty in frequency and spread only; they do not cover the chance that the model's structure is wrong. The practical next steps are to record the firm's own incidents, update the frequency posterior each year, test the size scalar against internal recovery costs, and revisit the inputs when new editions of the source reports appear. None of this proves the forecast right. It gives the firm a way to find out where it is wrong, and to change the numbers when the evidence does.
+
+## References {.unnumbered}
+
+**\[1\]** Verizon Business. *2024 Data Breach Investigations Report*. 2024. <https://www.verizon.com/business/resources/reports/2024-dbir-data-breach-investigations-report.pdf>. *Used for:* ransomware and extortion shares of breaches; industry coverage.
+
+**\[2\]** IBM Security and Ponemon Institute. *Cost of a Data Breach Report 2024*. 2024. <https://www.ibm.com/downloads/documents/us-en/107a02e94948f4ec>. *Used for:* financial industry and ransomware average costs; four-component cost breakdown; sample description.
+
+**\[3\]** The Open Group. *Risk Taxonomy (O-RT), Version 3.0.1*. <https://publications.opengroup.org/c20b>. *Used for:* FAIR terms and the frequency and magnitude decomposition.
+
+## Session Information {.unnumbered}
 
 ```{r}
 #| label: session-info
 #| echo: false
 
-sessioninfo::session_info()
+sessioninfo::session_info(pkgs = "attached")
 ```
-
-------------------------------------------------------------------------
-
-*Rendered with [Quarto](https://quarto.org/). Analysis conducted in R using `actuarevdfitdistrplushfhubkableExtramc2dsessioninfoscalestidyversetokplotly`*
